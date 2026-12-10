@@ -226,6 +226,15 @@ that matter most:
   not that answer quality is good.
 * Development toolchain advisories (vitest/vite) require a major version bump.
 
+## Phase 2 additions
+
+* Organization, workspace and invitation management APIs.
+* Strict tenant isolation checks backed by membership validation.
+* Password reset flow with hashed, single-use, expiring tokens.
+* Logout-all and session revocation.
+* Rate limiting and security headers (in-process limiter for development).
+* Integration tests for organization, workspace, invitation and cross-tenant access.
+
 ## Roadmap
 
 [docs/roadmap.md](docs/roadmap.md) lists the phased plan: enterprise connectors and
