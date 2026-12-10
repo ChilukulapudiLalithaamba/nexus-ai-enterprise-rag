@@ -1,0 +1,76 @@
+"""Model registry.
+
+Importing this module loads every SQLAlchemy model into ``Base.metadata``. Both
+Alembic and the development ``create_all`` path import it, so no table can be
+silently left out of a migration.
+"""
+
+from __future__ import annotations
+
+from audit_service.infrastructure.models import AUDIT_TABLES, AuditEvent
+from document_service.infrastructure.models import (
+    DOCUMENT_TABLES,
+    Document,
+    DocumentChunk,
+    DocumentVersion,
+)
+from evaluation_service.infrastructure.models import EVALUATION_TABLES, EvaluationRun
+from generation_service.infrastructure.models import (
+    GENERATION_TABLES,
+    Conversation,
+    Message,
+)
+from identity_service.infrastructure.models import (
+    IDENTITY_TABLES,
+    Invitation,
+    Membership,
+    Organization,
+    PermissionRecord,
+    RefreshToken,
+    RolePermission,
+    RoleRecord,
+    User,
+    Workspace,
+)
+from ingestion_service.infrastructure.models import INGESTION_TABLES, IngestionJob
+from nexus_common.db.base import Base
+
+ALL_TABLES: tuple[str, ...] = (
+    *IDENTITY_TABLES,
+    *DOCUMENT_TABLES,
+    *INGESTION_TABLES,
+    *GENERATION_TABLES,
+    *AUDIT_TABLES,
+    *EVALUATION_TABLES,
+)
+
+_SERVICE_MODELS = (
+    Organization,
+    User,
+    Workspace,
+    Invitation,
+    Membership,
+    PermissionRecord,
+    RefreshToken,
+    RolePermission,
+    RoleRecord,
+    Document,
+    DocumentVersion,
+    DocumentChunk,
+    IngestionJob,
+    Conversation,
+    Message,
+    AuditEvent,
+    EvaluationRun,
+)
+
+
+def register_models() -> type[Base]:
+    """Return the declarative base after importing all models."""
+    assert all(
+        model.__tablename__ in Base.metadata.tables for model in _SERVICE_MODELS
+    ), "a model is missing from Base.metadata"
+    return Base
+
+
+__all__ = ["ALL_TABLES", "Base", "register_models"]

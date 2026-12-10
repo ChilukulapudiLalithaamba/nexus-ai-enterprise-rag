@@ -1,0 +1,19 @@
+-r requirements.txt
+
+pytest>=8.3,<9.0
+pytest-asyncio>=0.24,<2.0
+pytest-cov>=5.0,<8.0
+ruff>=0.7,<1.0
+mypy>=1.11,<2.0
+
+# Security and dependency scanning (also run by the CI workflow):
+#   bandit -q -r packages services -ll
+#   pip-audit -r requirements.txt
+bandit>=1.7,<2.0
+pip-audit>=2.7,<3.0
+
+# Optional heavy extras (NOT installed by default — CPU-only laptop friendly):
+#   sentence-transformers  -> local neural embeddings (downloads a model)
+#   langgraph              -> agent orchestration graph runtime
+#   ragas                  -> extended RAG evaluation metrics
+# See docs/adr/0006-optional-ai-dependencies.md for the integration status.

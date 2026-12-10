@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexus-ai"
+version = "0.1.0"
+description = "NEXUS AI — Enterprise Knowledge Intelligence Platform (monorepo foundation)"
+requires-python = ">=3.12"
+
+# NOTE: dependencies live in requirements.txt / requirements-dev.txt.
+# The modules in packages/ and services/ are imported through PYTHONPATH
+# (see [tool.pytest.ini_options].pythonpath and scripts/dev_api.py) instead of
+# being installed as separate distributions. This keeps `pip install -r
+# requirements-dev.txt` as the single setup step on Windows.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["packages", "services", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "C4", "SIM", "RUF"]
+ignore = [
+    "S101",   # asserts are the point of a test suite
+    "B008",   # FastAPI Depends() in defaults is the documented pattern
+    "RUF001", # allow unicode dashes in docstrings/messages
+    "E501",   # long prompt/docstring literals are wrapped by the formatter, not split by hand
+    "UP046",  # PEP 695 generics are optional; Generic[TypeVar] is still valid on 3.12
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S107", "S108", "S311"]
+"packages/security/nexus_security/jwt.py" = ["S106"]  # token_type="access" is not a password
+"packages/contracts/nexus_contracts/auth.py" = ["S105"]  # token_type field is not a password
+"services/api-gateway/app/core/config.py" = ["S105"]  # explicitly insecure dev default
+"services/retrieval-service/retrieval_service/infrastructure/postgres_retrievers.py" = [
+    "S608",  # SQL text is built from constant fragments; all values are bound params
+]
+
+"scripts/**" = ["S105", "S106", "T201"]
+
+[tool.mypy]
+python_version = "3.12"
+warn_unused_ignores = false
+warn_redundant_casts = true
+ignore_missing_imports = true
+check_untyped_defs = true
+disable_error_code = ["import-untyped"]
+exclude = ["apps/frontend", "\\.venv"]
+
+[tool.pytest.ini_options]
+pythonpath = [
+    "packages/common",
+    "packages/contracts",
+    "packages/security",
+    "packages/observability",
+    "packages/ai-core",
+    "services/api-gateway",
+    "services/identity-service",
+    "services/document-service",
+    "services/ingestion-service",
+    "services/retrieval-service",
+    "services/ai-orchestrator",
+    "services/generation-service",
+    "services/evaluation-service",
+    "services/audit-service",
+    ".",
+]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore::DeprecationWarning:passlib.*"]

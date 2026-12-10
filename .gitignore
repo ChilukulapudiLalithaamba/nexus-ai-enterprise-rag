@@ -1,19 +1,51 @@
+# --- Python -----------------------------------------------------------------
 __pycache__/
 *.py[cod]
 .venv/
 venv/
-node_modules/
-.next/
-.env
-.env.*
-!.env.example
-models/
-data/
-datasets/
-logs/
-*.log
+*.egg-info/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# --- Node / Next.js ---------------------------------------------------------
+node_modules/
+.next/
+out/
+.turbo/
+.eslintcache
+*.tsbuildinfo
+npm-debug.log*
+
+# --- Secrets and local configuration ---------------------------------------
+.env
+.env.*
+!.env.example
+!.env.local.example
+apps/frontend/.env.local
+
+# --- Local data -------------------------------------------------------------
+data/
+storage/
+logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+
+# --- Models and datasets downloaded at runtime -----------------------------
+models/
+datasets/
+
+# --- Build output -----------------------------------------------------------
 dist/
 build/
+
+# --- Editors and OS ---------------------------------------------------------
+.DS_Store
+.idea/
+.vscode/
