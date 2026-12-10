@@ -154,6 +154,14 @@ class MembershipRepository:
         )
         return list((await self.session.execute(stmt)).scalars().all())
 
+    async def list_for_user(self, user_id: UUID) -> list[Membership]:
+        stmt = (
+            select(Membership)
+            .where(Membership.user_id == user_id, Membership.is_active.is_(True))
+            .order_by(Membership.created_at.asc())
+        )
+        return list((await self.session.execute(stmt)).scalars().all())
+
     async def add(self, membership: Membership) -> Membership:
         self.session.add(membership)
         await self.session.flush()

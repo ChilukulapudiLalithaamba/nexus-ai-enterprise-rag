@@ -846,26 +846,18 @@ class IdentityService:
     # ------------------------------------------------- organizations
     async def list_organizations(self, user_id: UUID) -> list[OrganizationRead]:
         async with self._database.read_only() as session:
-            memberships = await MembershipRepository(session).list_for_user_orgs(user_id) if hasattr(MembershipRepository(session), "list_for_user_orgs") else None
-        # fallback
-        if memberships is None:
-            async with self._database.read_only() as session:
-                stmt_members = select(Membership).where(
-                    Membership.user_id == user_id, Membership.is_active.is_(True)
-                )
-                memberships = list((await session.execute(stmt_members)).scalars().all())
-                orgs: list[OrganizationRead] = []
-                org_repo = OrganizationRepository(session)
-                seen: set[UUID] = set()
-                for m in memberships:
-                    if m.organization_id in seen:
-                        continue
-                    seen.add(m.organization_id)
-                    org = await org_repo.get_by_id(m.organization_id)
-                    if org is not None and org.deleted_at is None:
-                        orgs.append(self._to_org_read(org))
-                return orgs
-        return []
+            memberships = await MembershipRepository(session).list_for_user(user_id)
+            orgs: list[OrganizationRead] = []
+            org_repo = OrganizationRepository(session)
+            seen: set[UUID] = set()
+            for m in memberships:
+                if m.organization_id in seen:
+                    continue
+                seen.add(m.organization_id)
+                org = await org_repo.get_by_id(m.organization_id)
+                if org is not None and org.deleted_at is None:
+                    orgs.append(self._to_org_read(org))
+            return orgs
 
     async def create_organization(
         self,
