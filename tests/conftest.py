@@ -111,6 +111,10 @@ class Account:
         headers = self._headers(kwargs.pop("headers", None))
         return await self._client.delete(url, headers=headers, **kwargs)
 
+    async def patch(self, url: str, **kwargs) -> httpx.Response:
+        headers = self._headers(kwargs.pop("headers", None))
+        return await self._client.patch(url, headers=headers, **kwargs)
+
 
 async def register_account(
     client: httpx.AsyncClient,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from nexus_common.enums import Role
+from nexus_common.enums import InvitationStatus, Role
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +13,7 @@ from identity_service.infrastructure.models import (
     Invitation,
     Membership,
     Organization,
+    PasswordResetToken,
     RefreshToken,
     User,
     Workspace,
@@ -201,6 +202,10 @@ class InvitationRepository:
         stmt = select(Invitation).where(Invitation.id == invitation_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
+    async def get_by_token_hash(self, token_hash: str) -> Invitation | None:
+        stmt = select(Invitation).where(Invitation.token_hash == token_hash)
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
     async def list_for_organization(
         self, organization_id: UUID, *, status: str | None = None
     ) -> list[Invitation]:
@@ -216,9 +221,38 @@ class InvitationRepository:
         stmt = select(Invitation).where(
             Invitation.organization_id == organization_id,
             Invitation.email == email,
-            Invitation.status == "pending",
+            Invitation.status == InvitationStatus.PENDING,
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
+
+
+class PasswordResetTokenRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def add(self, token: PasswordResetToken) -> PasswordResetToken:
+        self.session.add(token)
+        await self.session.flush()
+        return token
+
+    async def get_by_hash(self, token_hash: str) -> PasswordResetToken | None:
+        stmt = select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def mark_used(self, token: PasswordResetToken, *, at: datetime) -> None:
+        token.used_at = at
+        await self.session.flush()
+
+    async def revoke_unused_for_user(self, user_id: UUID, *, at: datetime) -> int:
+        stmt = select(PasswordResetToken).where(
+            PasswordResetToken.user_id == user_id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        tokens = list((await self.session.execute(stmt)).scalars().all())
+        for token in tokens:
+            token.used_at = at
+        await self.session.flush()
+        return len(tokens)
 
 
 def coerce_role(role: Role | str) -> Role:
@@ -229,6 +263,7 @@ __all__ = [
     "InvitationRepository",
     "MembershipRepository",
     "OrganizationRepository",
+    "PasswordResetTokenRepository",
     "RefreshTokenRepository",
     "UserRepository",
     "WorkspaceRepository",

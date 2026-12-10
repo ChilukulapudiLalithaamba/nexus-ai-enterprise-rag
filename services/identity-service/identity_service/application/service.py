@@ -8,6 +8,7 @@ database details stay outside this module.
 from __future__ import annotations
 
 import hashlib
+import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -15,7 +16,7 @@ from uuid import UUID
 
 from nexus_common.audit import AuditWriter, NullAuditWriter
 from nexus_common.db.session import Database
-from nexus_common.enums import Permission, Role
+from nexus_common.enums import InvitationStatus, Permission, Role
 from nexus_common.exceptions import (
     AuthenticationError,
     ConflictError,
@@ -26,6 +27,7 @@ from nexus_common.exceptions import (
 from nexus_common.text import normalize_email, slugify
 from nexus_common.time import utcnow
 from nexus_contracts.auth import (
+    InvitationRead,
     LoginRequest,
     MemberRead,
     MembershipRead,
@@ -46,17 +48,22 @@ from nexus_security.passwords import (
 )
 from nexus_security.permissions import permissions_for
 from nexus_security.tenant import TenantContext
+from sqlalchemy import select
 
 from identity_service.infrastructure.models import (
+    Invitation,
     Membership,
     Organization,
+    PasswordResetToken,
     RefreshToken,
     User,
     Workspace,
 )
 from identity_service.infrastructure.repositories import (
+    InvitationRepository,
     MembershipRepository,
     OrganizationRepository,
+    PasswordResetTokenRepository,
     RefreshTokenRepository,
     UserRepository,
     WorkspaceRepository,
@@ -96,6 +103,7 @@ class IdentityService:
         max_failed_logins: int = 5,
         lockout_minutes: int = 15,
         default_plan: str = "community",
+        environment: str = "production",
     ) -> None:
         self._database = database
         self._jwt = jwt_service
@@ -103,8 +111,28 @@ class IdentityService:
         self._max_failed_logins = max_failed_logins
         self._lockout_minutes = lockout_minutes
         self._default_plan = default_plan
+        self._environment = environment
 
     # ------------------------------------------------------------- helpers
+    async def _assert_org_access(self, tenant: TenantContext, organization_id: UUID) -> None:
+        async with self._database.read_only() as session:
+            membership = await MembershipRepository(session).get_for_user_and_organization(
+                tenant.user_id, organization_id
+            )
+        if membership is None:
+            raise PermissionDeniedError("This organization is outside your access scope.")
+
+    async def _assert_workspace_access(self, tenant: TenantContext, workspace_id: UUID) -> None:
+        async with self._database.read_only() as session:
+            ws = await WorkspaceRepository(session).get_by_id(workspace_id)
+            if ws is None:
+                raise NotFoundError("Workspace not found.")
+            membership = await MembershipRepository(session).get_for_user_and_organization(
+                tenant.user_id, ws.organization_id
+            )
+        if membership is None:
+            raise PermissionDeniedError("This workspace is outside your access scope.")
+
     async def _unique_org_slug(self, session, name: str) -> str:
         repository = OrganizationRepository(session)
         base = slugify(name, fallback="organization")
@@ -599,6 +627,127 @@ class IdentityService:
                 actor_email=user.email,
             )
 
+    async def logout_all(self, tenant: TenantContext) -> int:
+        """Revoke every refresh token belonging to the caller."""
+        revoked = 0
+        async with self._database.transaction() as session:
+            repository = RefreshTokenRepository(session)
+            revoked = await repository.revoke_all_for_user(tenant.user_id, at=utcnow())
+            await self._audit.write(
+                action="auth.logout_all",
+                resource_type="session",
+                organization_id=tenant.organization_id,
+                workspace_id=tenant.workspace_id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+                detail={"revoked": revoked},
+            )
+        return revoked
+
+    async def forgot_password(
+        self,
+        email: str,
+        *,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> str | None:
+        """Start a password reset flow.
+
+        Returns the raw reset token only in development/test environments; in
+        production the token is delivered out of band and this returns ``None``.
+        The response is identical whether or not the email is registered.
+        """
+        normalized = normalize_email(email)
+        issued_token: str | None = None
+        async with self._database.transaction() as session:
+            users = UserRepository(session)
+            user = await users.get_by_email(normalized)
+            if user is not None and user.is_active:
+                repository = PasswordResetTokenRepository(session)
+                await repository.revoke_unused_for_user(user.id, at=utcnow())
+                raw_token = secrets.token_urlsafe(32)
+                await repository.add(
+                    PasswordResetToken(
+                        user_id=user.id,
+                        token_hash=_token_hash(raw_token),
+                        issued_at=utcnow(),
+                        expires_at=utcnow() + timedelta(minutes=30),
+                        ip_address=(ip_address or "")[:64] or None,
+                        user_agent=(user_agent or "")[:255] or None,
+                    )
+                )
+                membership_for_audit = await MembershipRepository(
+                    session
+                ).first_for_user(user.id)
+                if membership_for_audit is not None:
+                    await self._audit.write(
+                        action="auth.password_reset_requested",
+                        resource_type="user",
+                        resource_id=str(user.id),
+                        organization_id=membership_for_audit.organization_id,
+                        actor_id=user.id,
+                        actor_email=user.email,
+                        ip_address=ip_address,
+                    )
+                if self._environment in {"development", "test"}:
+                    issued_token = raw_token
+            else:
+                # Keep timing roughly comparable for unknown accounts.
+                verify_password("timing-equalisation-placeholder-value", _dummy_hash())
+
+        return issued_token
+
+    async def reset_password(self, token: str, new_password: str) -> None:
+        if not token:
+            raise AuthenticationError(
+                "The password reset token is invalid or expired.",
+                code="reset_token_invalid",
+            )
+        presented_hash = _token_hash(token)
+        async with self._database.transaction() as session:
+            repository = PasswordResetTokenRepository(session)
+            record = await repository.get_by_hash(presented_hash)
+            now = utcnow()
+            if (
+                record is None
+                or record.used_at is not None
+                or record.expires_at <= now
+            ):
+                raise AuthenticationError(
+                    "The password reset token is invalid or expired.",
+                    code="reset_token_invalid",
+                )
+
+            users = UserRepository(session)
+            user = await users.get_by_id(record.user_id)
+            if user is None or not user.is_active:
+                raise AuthenticationError(
+                    "The password reset token is invalid or expired.",
+                    code="reset_token_invalid",
+                )
+
+            validate_password_strength(new_password, email=user.email)
+            user.password_hash = hash_password(new_password)
+            user.password_changed_at = now
+            user.failed_login_attempts = 0
+            user.locked_until = None
+            user.is_verified = True
+            await repository.mark_used(record, at=now)
+            await repository.revoke_unused_for_user(user.id, at=now)
+            await RefreshTokenRepository(session).revoke_all_for_user(user.id, at=now)
+            membership_for_audit = await MembershipRepository(
+                session
+            ).first_for_user(user.id)
+            if membership_for_audit is not None:
+                await self._audit.write(
+                    action="auth.password_reset",
+                    resource_type="user",
+                    resource_id=str(user.id),
+                    organization_id=membership_for_audit.organization_id,
+                    actor_id=user.id,
+                    actor_email=user.email,
+                )
+
     async def list_members(self, tenant: TenantContext) -> list[MemberRead]:
         if not tenant.allows(Permission.ORG_READ):
             raise PermissionDeniedError("You cannot view the members of this organization.")
@@ -692,6 +841,609 @@ class IdentityService:
             return MemberRead(
                 user=self._to_user_read(user),
                 membership=self._to_membership_read(membership),
+            )
+
+    # ------------------------------------------------- organizations
+    async def list_organizations(self, user_id: UUID) -> list[OrganizationRead]:
+        async with self._database.read_only() as session:
+            memberships = await MembershipRepository(session).list_for_user_orgs(user_id) if hasattr(MembershipRepository(session), "list_for_user_orgs") else None
+        # fallback
+        if memberships is None:
+            async with self._database.read_only() as session:
+                stmt_members = select(Membership).where(
+                    Membership.user_id == user_id, Membership.is_active.is_(True)
+                )
+                memberships = list((await session.execute(stmt_members)).scalars().all())
+                orgs: list[OrganizationRead] = []
+                org_repo = OrganizationRepository(session)
+                seen: set[UUID] = set()
+                for m in memberships:
+                    if m.organization_id in seen:
+                        continue
+                    seen.add(m.organization_id)
+                    org = await org_repo.get_by_id(m.organization_id)
+                    if org is not None and org.deleted_at is None:
+                        orgs.append(self._to_org_read(org))
+                return orgs
+        return []
+
+    async def create_organization(
+        self,
+        *,
+        creator_user_id: UUID,
+        name: str,
+        ip_address: str | None = None,
+    ) -> OrganizationRead:
+        # Reuse register-like flow but for an existing user creating a new org.
+        async with self._database.transaction() as session:
+            users = UserRepository(session)
+            user = await users.get_by_id(creator_user_id)
+            if user is None or not user.is_active:
+                raise AuthenticationError("Account not found or inactive.")
+            organizations = OrganizationRepository(session)
+            organization = await organizations.add(
+                Organization(name=name.strip(), slug=await self._unique_org_slug(session, name), plan=self._default_plan)
+            )
+            workspaces = WorkspaceRepository(session)
+            workspace = await workspaces.add(
+                Workspace(
+                    organization_id=organization.id,
+                    name="General",
+                    slug=await self._unique_workspace_slug(session, organization.id, "General"),
+                    description="Default workspace",
+                )
+            )
+            await MembershipRepository(session).add(
+                Membership(user_id=user.id, organization_id=organization.id, workspace_id=workspace.id, role=Role.ORG_ADMIN)
+            )
+            await self._audit.write(
+                action="organization.created",
+                resource_type="organization",
+                resource_id=str(organization.id),
+                organization_id=organization.id,
+                workspace_id=workspace.id,
+                actor_id=user.id,
+                actor_email=user.email,
+                ip_address=ip_address,
+            )
+            return self._to_org_read(organization)
+
+    async def get_organization(self, tenant: TenantContext, organization_id: UUID) -> OrganizationRead:
+        await self._assert_org_access(tenant, organization_id)
+        async with self._database.read_only() as session:
+            org = await OrganizationRepository(session).get_by_id(organization_id)
+            if org is None or org.deleted_at is not None:
+                raise NotFoundError("Organization not found.")
+            return self._to_org_read(org)
+
+    async def update_organization(
+        self, tenant: TenantContext, organization_id: UUID, *, name: str | None
+    ) -> OrganizationRead:
+        await self._assert_org_access(tenant, organization_id)
+        if not tenant.allows(Permission.ORG_UPDATE):
+            raise PermissionDeniedError("You cannot update this organization.")
+        async with self._database.transaction() as session:
+            org = await OrganizationRepository(session).get_by_id(organization_id)
+            if org is None or org.deleted_at is not None:
+                raise NotFoundError("Organization not found.")
+            if name:
+                org.name = name.strip()
+            await self._audit.write(
+                action="organization.updated",
+                resource_type="organization",
+                resource_id=str(org.id),
+                organization_id=org.id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+            )
+            return self._to_org_read(org)
+
+    async def delete_organization(self, tenant: TenantContext, organization_id: UUID) -> None:
+        await self._assert_org_access(tenant, organization_id)
+        if not tenant.allows(Permission.ORG_UPDATE):
+            raise PermissionDeniedError("You cannot delete this organization.")
+        async with self._database.transaction() as session:
+            org = await OrganizationRepository(session).get_by_id(organization_id)
+            if org is None:
+                raise NotFoundError("Organization not found.")
+            org.deleted_at = utcnow()
+            org.is_active = False
+            await self._audit.write(
+                action="organization.deleted",
+                resource_type="organization",
+                resource_id=str(org.id),
+                organization_id=org.id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+            )
+
+    # ---------------------------------------------------- workspaces
+    async def list_workspaces(self, tenant: TenantContext, organization_id: UUID | None = None) -> list[WorkspaceRead]:
+        org_id = organization_id or tenant.organization_id
+        await self._assert_org_access(tenant, org_id)
+        async with self._database.read_only() as session:
+            workspaces = await WorkspaceRepository(session).list_for_organization(org_id)
+            return [self._to_workspace_read(w) for w in workspaces]
+
+    async def create_workspace(
+        self,
+        tenant: TenantContext,
+        *,
+        organization_id: UUID | None,
+        name: str,
+        description: str | None,
+    ) -> WorkspaceRead:
+        org_id = organization_id or tenant.organization_id
+        await self._assert_org_access(tenant, org_id)
+        if not tenant.allows(Permission.WORKSPACE_CREATE):
+            raise PermissionDeniedError("You cannot create workspaces.")
+        async with self._database.transaction() as session:
+            org = await OrganizationRepository(session).get_by_id(org_id)
+            if org is None or org.deleted_at is not None:
+                raise NotFoundError("Organization not found.")
+            workspaces = WorkspaceRepository(session)
+            workspace = await workspaces.add(
+                Workspace(
+                    organization_id=org_id,
+                    name=name.strip(),
+                    slug=await self._unique_workspace_slug(session, org_id, name),
+                    description=description,
+                )
+            )
+            await self._audit.write(
+                action="workspace.created",
+                resource_type="workspace",
+                resource_id=str(workspace.id),
+                organization_id=org_id,
+                workspace_id=workspace.id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+            )
+            return self._to_workspace_read(workspace)
+
+    async def get_workspace(self, tenant: TenantContext, workspace_id: UUID) -> WorkspaceRead:
+        async with self._database.read_only() as session:
+            ws = await WorkspaceRepository(session).get_by_id(workspace_id)
+            if ws is None or ws.deleted_at is not None:
+                raise NotFoundError("Workspace not found.")
+            if ws.organization_id != tenant.organization_id:
+                raise PermissionDeniedError("This workspace is outside your organization.")
+            await self._assert_workspace_access(tenant, workspace_id)
+            return self._to_workspace_read(ws)
+
+    async def update_workspace(
+        self,
+        tenant: TenantContext,
+        workspace_id: UUID,
+        *,
+        name: str | None,
+        description: str | None,
+    ) -> WorkspaceRead:
+        if not tenant.allows(Permission.WORKSPACE_UPDATE):
+            raise PermissionDeniedError("You cannot update this workspace.")
+        async with self._database.transaction() as session:
+            ws = await WorkspaceRepository(session).get_by_id(workspace_id)
+            if ws is None or ws.deleted_at is not None:
+                raise NotFoundError("Workspace not found.")
+            if ws.organization_id != tenant.organization_id:
+                raise PermissionDeniedError("This workspace is outside your organization.")
+            await self._assert_workspace_access(tenant, workspace_id)
+            if name:
+                ws.name = name.strip()
+            if description is not None:
+                ws.description = description
+            await self._audit.write(
+                action="workspace.updated",
+                resource_type="workspace",
+                resource_id=str(ws.id),
+                organization_id=ws.organization_id,
+                workspace_id=ws.id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+            )
+            return self._to_workspace_read(ws)
+
+    async def archive_workspace(self, tenant: TenantContext, workspace_id: UUID) -> None:
+        if not tenant.allows(Permission.WORKSPACE_DELETE):
+            raise PermissionDeniedError("You cannot archive this workspace.")
+        async with self._database.transaction() as session:
+            ws = await WorkspaceRepository(session).get_by_id(workspace_id)
+            if ws is None or ws.deleted_at is not None:
+                raise NotFoundError("Workspace not found.")
+            if ws.organization_id != tenant.organization_id:
+                raise PermissionDeniedError("This workspace is outside your organization.")
+            await self._assert_workspace_access(tenant, workspace_id)
+            ws.deleted_at = utcnow()
+            await self._audit.write(
+                action="workspace.archived",
+                resource_type="workspace",
+                resource_id=str(ws.id),
+                organization_id=ws.organization_id,
+                workspace_id=ws.id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+            )
+
+    async def delete_workspace(self, tenant: TenantContext, workspace_id: UUID) -> None:
+        if not tenant.allows(Permission.WORKSPACE_DELETE):
+            raise PermissionDeniedError("You cannot delete this workspace.")
+        async with self._database.transaction() as session:
+            ws = await WorkspaceRepository(session).get_by_id(workspace_id)
+            if ws is None:
+                raise NotFoundError("Workspace not found.")
+            if ws.organization_id != tenant.organization_id:
+                raise PermissionDeniedError("This workspace is outside your organization.")
+            await self._assert_workspace_access(tenant, workspace_id)
+            # safe: soft delete if referenced; here just soft delete
+            ws.deleted_at = utcnow()
+            await self._audit.write(
+                action="workspace.deleted",
+                resource_type="workspace",
+                resource_id=str(ws.id),
+                organization_id=ws.organization_id,
+                workspace_id=ws.id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+            )
+
+    async def add_workspace_member(
+        self,
+        tenant: TenantContext,
+        workspace_id: UUID,
+        *,
+        user_id: UUID,
+        role: Role,
+    ) -> MembershipRead:
+        if not tenant.allows(Permission.ORG_MANAGE_MEMBERS):
+            raise PermissionDeniedError("You cannot manage workspace members.")
+        async with self._database.transaction() as session:
+            ws = await WorkspaceRepository(session).get_by_id(workspace_id)
+            if ws is None or ws.deleted_at is not None:
+                raise NotFoundError("Workspace not found.")
+            if ws.organization_id != tenant.organization_id:
+                raise PermissionDeniedError("This workspace is outside your organization.")
+            await self._assert_workspace_access(tenant, workspace_id)
+            user = await UserRepository(session).get_by_id(user_id)
+            if user is None:
+                raise NotFoundError("User not found.")
+            # ensure org membership exists
+            existing_org = await MembershipRepository(session).get_for_user_and_organization(user_id, ws.organization_id)
+            if existing_org is None:
+                await MembershipRepository(session).add(
+                    Membership(user_id=user_id, organization_id=ws.organization_id, workspace_id=None, role=Role.MEMBER)
+                )
+            membership = await MembershipRepository(session).add(
+                Membership(user_id=user_id, organization_id=ws.organization_id, workspace_id=workspace_id, role=role)
+            )
+            await self._audit.write(
+                action="workspace.member_added",
+                resource_type="membership",
+                resource_id=str(membership.id),
+                organization_id=ws.organization_id,
+                workspace_id=workspace_id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+                detail={"member_user_id": str(user_id), "role": role.value},
+            )
+            return self._to_membership_read(membership)
+
+    async def remove_workspace_member(
+        self, tenant: TenantContext, workspace_id: UUID, user_id: UUID
+    ) -> None:
+        if not tenant.allows(Permission.ORG_MANAGE_MEMBERS):
+            raise PermissionDeniedError("You cannot manage workspace members.")
+        async with self._database.transaction() as session:
+            ws = await WorkspaceRepository(session).get_by_id(workspace_id)
+            if ws is None or ws.organization_id != tenant.organization_id:
+                raise PermissionDeniedError("This workspace is outside your organization.")
+            await self._assert_workspace_access(tenant, workspace_id)
+            memberships = await MembershipRepository(session).list_for_organization(ws.organization_id)
+            for m in memberships:
+                if m.workspace_id == workspace_id and m.user_id == user_id and m.is_active:
+                    m.is_active = False
+            await self._audit.write(
+                action="workspace.member_removed",
+                resource_type="membership",
+                organization_id=ws.organization_id,
+                workspace_id=workspace_id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+                detail={"member_user_id": str(user_id)},
+            )
+
+    async def update_workspace_member_role(
+        self, tenant: TenantContext, workspace_id: UUID, user_id: UUID, role: Role
+    ) -> None:
+        if not tenant.allows(Permission.ORG_MANAGE_MEMBERS):
+            raise PermissionDeniedError("You cannot manage workspace members.")
+        async with self._database.transaction() as session:
+            ws = await WorkspaceRepository(session).get_by_id(workspace_id)
+            if ws is None or ws.organization_id != tenant.organization_id:
+                raise PermissionDeniedError("This workspace is outside your organization.")
+            await self._assert_workspace_access(tenant, workspace_id)
+            memberships = await MembershipRepository(session).list_for_organization(ws.organization_id)
+            for m in memberships:
+                if m.workspace_id == workspace_id and m.user_id == user_id and m.is_active:
+                    m.role = role
+            await self._audit.write(
+                action="workspace.member_role_changed",
+                resource_type="membership",
+                organization_id=ws.organization_id,
+                workspace_id=workspace_id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+                detail={"member_user_id": str(user_id), "role": role.value},
+            )
+
+    # ------------------------------------------------- organization members
+    async def update_org_member_role(
+        self, tenant: TenantContext, organization_id: UUID, user_id: UUID, role: Role
+    ) -> None:
+        await self._assert_org_access(tenant, organization_id)
+        if not tenant.allows(Permission.ORG_MANAGE_MEMBERS):
+            raise PermissionDeniedError("You cannot manage organization members.")
+        if role is Role.SUPER_ADMIN and tenant.role is not Role.SUPER_ADMIN:
+            raise PermissionDeniedError("Only a super admin can grant the super admin role.")
+        async with self._database.transaction() as session:
+            memberships = await MembershipRepository(session).list_for_organization(organization_id)
+            for m in memberships:
+                if m.user_id == user_id and m.is_active:
+                    m.role = role
+            # also update any workspace memberships? keep org-level only
+            await self._audit.write(
+                action="organization.member_role_changed",
+                resource_type="membership",
+                organization_id=organization_id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+                detail={"member_user_id": str(user_id), "role": role.value},
+            )
+
+    async def remove_org_member(self, tenant: TenantContext, organization_id: UUID, user_id: UUID) -> None:
+        await self._assert_org_access(tenant, organization_id)
+        if not tenant.allows(Permission.ORG_MANAGE_MEMBERS):
+            raise PermissionDeniedError("You cannot manage organization members.")
+        async with self._database.transaction() as session:
+            memberships = await MembershipRepository(session).list_for_organization(organization_id)
+            for m in memberships:
+                if m.user_id == user_id:
+                    m.is_active = False
+            await RefreshTokenRepository(session).revoke_all_for_user(user_id, at=utcnow())
+            await self._audit.write(
+                action="organization.member_removed",
+                resource_type="membership",
+                organization_id=organization_id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+                detail={"member_user_id": str(user_id)},
+            )
+
+    # ----------------------------------------------------- invitations
+    async def create_invitation(
+        self,
+        tenant: TenantContext,
+        *,
+        organization_id: UUID | None,
+        workspace_id: UUID | None,
+        email: str,
+        role: Role,
+        expires_in_days: int,
+        ip_address: str | None = None,
+    ) -> InvitationRead:
+        org_id = organization_id or tenant.organization_id
+        await self._assert_org_access(tenant, org_id)
+        if not tenant.allows(Permission.ORG_MANAGE_MEMBERS):
+            raise PermissionDeniedError("You cannot invite members.")
+        if role is Role.SUPER_ADMIN and tenant.role is not Role.SUPER_ADMIN:
+            raise PermissionDeniedError("Only a super admin can invite a super admin.")
+        if role.rank > tenant.role.rank:
+            raise PermissionDeniedError("You cannot invite with a higher role than your own.")
+
+        normalized = normalize_email(email)
+        async with self._database.transaction() as session:
+            org = await OrganizationRepository(session).get_by_id(org_id)
+            if org is None or org.deleted_at is not None:
+                raise NotFoundError("Organization not found.")
+            target_workspace_id = workspace_id or tenant.workspace_id
+            if target_workspace_id is not None:
+                ws = await WorkspaceRepository(session).get_by_id(target_workspace_id)
+                if ws is None or ws.organization_id != org_id:
+                    raise PermissionDeniedError("This workspace is outside your organization.")
+
+            invitations = InvitationRepository(session)
+            existing = await invitations.get_pending_for_email(org_id, normalized)
+            if existing is not None and existing.expires_at > utcnow():
+                raise ConflictError("An active invitation already exists for this email.", code="duplicate_invitation")
+
+            raw_token = secrets.token_urlsafe(32)
+            invitation = await invitations.add(
+                Invitation(
+                    organization_id=org_id,
+                    workspace_id=target_workspace_id,
+                    email=normalized,
+                    role=role,
+                    invited_by=tenant.user_id,
+                    token_hash=_token_hash(raw_token),
+                    status=InvitationStatus.PENDING,
+                    expires_at=utcnow() + timedelta(days=expires_in_days),
+                )
+            )
+            await self._audit.write(
+                action="invitation.created",
+                resource_type="invitation",
+                resource_id=str(invitation.id),
+                organization_id=org_id,
+                workspace_id=target_workspace_id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+                detail={"invited_email": normalized, "role": role.value},
+            )
+            issued_token = raw_token if self._environment in {"development", "test"} else None
+            return InvitationRead(
+                id=invitation.id,
+                organization_id=invitation.organization_id,
+                workspace_id=invitation.workspace_id,
+                email=invitation.email,
+                role=invitation.role,
+                status=invitation.status.value if hasattr(invitation.status, "value") else str(invitation.status),
+                expires_at=invitation.expires_at,
+                created_at=invitation.created_at,
+                token=issued_token,
+            )
+
+    async def list_invitations(self, tenant: TenantContext, organization_id: UUID | None = None) -> list[InvitationRead]:
+        org_id = organization_id or tenant.organization_id
+        await self._assert_org_access(tenant, org_id)
+        if not tenant.allows(Permission.ORG_MANAGE_MEMBERS):
+            raise PermissionDeniedError("You cannot view invitations.")
+        async with self._database.read_only() as session:
+            invitations = await InvitationRepository(session).list_for_organization(org_id)
+            return [
+                InvitationRead(
+                    id=inv.id,
+                    organization_id=inv.organization_id,
+                    workspace_id=inv.workspace_id,
+                    email=inv.email,
+                    role=inv.role,
+                    status=inv.status.value if hasattr(inv.status, "value") else str(inv.status),
+                    expires_at=inv.expires_at,
+                    created_at=inv.created_at,
+                    token=None,
+                )
+                for inv in invitations
+            ]
+
+    async def revoke_invitation(self, tenant: TenantContext, invitation_id: UUID) -> None:
+        async with self._database.transaction() as session:
+            inv = await InvitationRepository(session).get_by_id(invitation_id)
+            if inv is None:
+                raise NotFoundError("Invitation not found.")
+            if inv.organization_id != tenant.organization_id:
+                raise PermissionDeniedError("This invitation is outside your organization.")
+            if not tenant.allows(Permission.ORG_MANAGE_MEMBERS):
+                raise PermissionDeniedError("You cannot revoke invitations.")
+            inv.status = InvitationStatus.REVOKED
+            await self._audit.write(
+                action="invitation.revoked",
+                resource_type="invitation",
+                resource_id=str(inv.id),
+                organization_id=inv.organization_id,
+                workspace_id=inv.workspace_id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
+            )
+
+    async def accept_invitation(
+        self,
+        *,
+        token: str,
+        user_id: UUID | None,
+        email: str | None,
+        full_name: str | None,
+        password: str | None,
+        ip_address: str | None = None,
+    ) -> MembershipRead:
+        presented_hash = _token_hash(token)
+        async with self._database.transaction() as session:
+            inv = await InvitationRepository(session).get_by_token_hash(presented_hash)
+            now = utcnow()
+            if inv is None or inv.status != InvitationStatus.PENDING or inv.expires_at <= now:
+                raise AuthenticationError("The invitation is invalid or expired.", code="invitation_invalid")
+            # resolve user
+            users = UserRepository(session)
+            user = None
+            if user_id is not None:
+                user = await users.get_by_id(user_id)
+            if user is None and email is not None:
+                user = await users.get_by_email(normalize_email(email))
+            if user is None:
+                email = email or inv.email
+                if not email:
+                    raise ValidationError("Email is required to accept an invitation.")
+                normalized = normalize_email(email)
+                if normalized != inv.email:
+                    raise PermissionDeniedError("The invitation email does not match.")
+                if not password:
+                    raise ValidationError("A password is required for a new account.")
+                validate_password_strength(password, email=normalized)
+                user = await users.add(
+                    User(
+                        email=normalized,
+                        full_name=(full_name or normalized.split("@")[0]).strip(),
+                        password_hash=hash_password(password),
+                        is_active=True,
+                        is_verified=True,
+                        password_changed_at=now,
+                    )
+                )
+            else:
+                if user.email.lower() != inv.email.lower():
+                    raise PermissionDeniedError("The invitation email does not match your account.")
+
+            # org membership
+            memberships = MembershipRepository(session)
+            existing = await memberships.get_for_user_and_organization(user.id, inv.organization_id)
+            if existing is None:
+                membership = await memberships.add(
+                    Membership(
+                        user_id=user.id,
+                        organization_id=inv.organization_id,
+                        workspace_id=inv.workspace_id,
+                        role=inv.role,
+                    )
+                )
+            else:
+                existing.role = inv.role
+                existing.is_active = True
+                if inv.workspace_id:
+                    existing.workspace_id = inv.workspace_id
+                membership = existing
+                await session.flush()
+
+            # workspace membership
+            if inv.workspace_id is not None:
+                ws_membership = await memberships.get_for_user_and_workspace(user.id, inv.workspace_id)
+                if ws_membership is None:
+                    await memberships.add(
+                        Membership(
+                            user_id=user.id,
+                            organization_id=inv.organization_id,
+                            workspace_id=inv.workspace_id,
+                            role=inv.role,
+                        )
+                    )
+
+            inv.status = InvitationStatus.ACCEPTED
+            inv.accepted_at = now
+            inv.accepted_by = user.id
+
+            await self._audit.write(
+                action="invitation.accepted",
+                resource_type="invitation",
+                resource_id=str(inv.id),
+                organization_id=inv.organization_id,
+                workspace_id=inv.workspace_id,
+                actor_id=user.id,
+                actor_email=user.email,
+            )
+            return self._to_membership_read(membership)
+
+    async def reject_invitation(self, tenant: TenantContext, invitation_id: UUID) -> None:
+        async with self._database.transaction() as session:
+            inv = await InvitationRepository(session).get_by_id(invitation_id)
+            if inv is None:
+                raise NotFoundError("Invitation not found.")
+            if inv.email.lower() != tenant.email.lower():
+                raise PermissionDeniedError("You cannot reject this invitation.")
+            inv.status = InvitationStatus.REVOKED
+            await self._audit.write(
+                action="invitation.rejected",
+                resource_type="invitation",
+                resource_id=str(inv.id),
+                organization_id=inv.organization_id,
+                workspace_id=inv.workspace_id,
+                actor_id=tenant.user_id,
+                actor_email=tenant.email,
             )
 
     # ------------------------------------------------------------ mapping

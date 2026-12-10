@@ -11,12 +11,15 @@ from identity_service.application.service import (
 from nexus_common.responses import ApiResponse
 from nexus_contracts.auth import (
     ChangePasswordRequest,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
     LoginRequest,
     LogoutRequest,
     MeResponse,
     RefreshRequest,
     RegisterRequest,
     RegisterResponse,
+    ResetPasswordRequest,
     TokenPair,
 )
 from nexus_security.tenant import TenantContext
@@ -133,4 +136,56 @@ async def change_password(
         current_password=payload.current_password,
         new_password=payload.new_password,
     )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/logout-all",
+    response_model=ApiResponse[dict],
+    summary="Revoke every session of the caller",
+)
+async def logout_all(
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    revoked = await container.identity.logout_all(tenant)
+    return envelope({"revoked_tokens": revoked})
+
+
+@router.post(
+    "/forgot-password",
+    response_model=ApiResponse[ForgotPasswordResponse],
+    summary="Request a password reset token",
+)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    client: ClientMeta = Depends(get_client_meta),
+    container: Container = Depends(get_container),
+) -> dict:
+    reset_token = await container.identity.forgot_password(
+        payload.email, user_agent=client.user_agent, ip_address=client.ip_address
+    )
+    return envelope(
+        ForgotPasswordResponse(
+            message="If an account exists for this email, a reset token has been issued.",
+            reset_token=reset_token,
+            token=reset_token,
+            expires_in=30 * 60 if reset_token else None,
+        )
+    )
+
+
+@router.post(
+    "/reset-password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Reset a password using a reset token",
+)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    container: Container = Depends(get_container),
+) -> Response:
+    reset_token = payload.token or payload.reset_token
+    if reset_token is None:
+        raise ValueError("A reset token is required.")
+    await container.identity.reset_password(reset_token, payload.new_password)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

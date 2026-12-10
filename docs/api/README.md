@@ -36,6 +36,9 @@ Error codes: `validation_error` (422), `authentication_failed` (401),
 | POST | `/auth/logout` | optional token | Revokes one or all refresh tokens |
 | GET | `/auth/me` | any member | User, organization, workspace, role, permissions |
 | POST | `/auth/change-password` | any member | Revokes all sessions |
+| POST | `/auth/logout-all` | any member | Revokes every session of the caller |
+| POST | `/auth/forgot-password` | — | Issues a reset token (dev/test only) |
+| POST | `/auth/reset-password` | — | Resets password using a token |
 
 ## Team
 
@@ -43,6 +46,43 @@ Error codes: `validation_error` (422), `authentication_failed` (401),
 | --- | --- | --- |
 | GET | `/team/members` | `org:read` |
 | POST | `/team/members` | `org:manage_members` |
+
+## Organizations
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/organizations` | any member |
+| POST | `/organizations` | any member |
+| GET | `/organizations/{id}` | member of org |
+| PATCH | `/organizations/{id}` | `org:update` |
+| DELETE | `/organizations/{id}` | `org:update` |
+| GET | `/organizations/{id}/members` | `org:read` |
+| PATCH | `/organizations/{id}/members/{user_id}` | `org:manage_members` |
+| DELETE | `/organizations/{id}/members/{user_id}` | `org:manage_members` |
+
+## Workspaces
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/workspaces` | any member |
+| POST | `/workspaces` | `workspace:create` |
+| GET | `/workspaces/{id}` | member of org |
+| PATCH | `/workspaces/{id}` | `workspace:update` |
+| POST | `/workspaces/{id}/archive` | `workspace:delete` |
+| DELETE | `/workspaces/{id}` | `workspace:delete` |
+| POST | `/workspaces/{id}/members` | `org:manage_members` |
+| PATCH | `/workspaces/{id}/members/{user_id}` | `org:manage_members` |
+| DELETE | `/workspaces/{id}/members/{user_id}` | `org:manage_members` |
+
+## Invitations
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/invitations` | `org:manage_members` |
+| POST | `/invitations` | `org:manage_members` |
+| POST | `/invitations/accept` | — |
+| POST | `/invitations/{id}/revoke` | `org:manage_members` |
+| POST | `/invitations/{id}/reject` | invitee |
 
 ## Documents
 

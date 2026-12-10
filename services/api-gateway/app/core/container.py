@@ -127,6 +127,7 @@ class Container:
             audit=audit,
             max_failed_logins=settings.max_failed_logins,
             lockout_minutes=settings.lockout_minutes,
+            environment=settings.environment,
         )
 
         ocr = TesseractOcrEngine(settings.ocr_language) if settings.ocr_enabled else NullOcrEngine()

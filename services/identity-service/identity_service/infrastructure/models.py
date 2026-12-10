@@ -198,6 +198,37 @@ class RolePermission(UUIDPrimaryKeyMixin, Base):
     )
 
 
+class PasswordResetToken(UUIDPrimaryKeyMixin, Base):
+    """A single-use password-reset token.
+
+    Only a SHA-256 hash of the token is stored, mirroring the refresh-token
+    pattern. Expiry and single use are enforced by ``expires_at`` and
+    ``used_at``.
+    """
+
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = (
+        sa.Index("ix_password_reset_tokens_user_id", "user_id"),
+        sa.Index("ix_password_reset_tokens_token_hash", "token_hash", unique=True),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        sa.Uuid(as_uuid=True),
+        sa.ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    token_hash: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(sa.String(255), nullable=True)
+
+    @property
+    def is_used(self) -> bool:
+        return self.used_at is not None
+
+
 class Invitation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """A pending invitation to join an organization or workspace.
 
@@ -257,6 +288,7 @@ IDENTITY_TABLES: tuple[str, ...] = (
     User.__tablename__,
     Workspace.__tablename__,
     Membership.__tablename__,
+    PasswordResetToken.__tablename__,
     RefreshToken.__tablename__,
     RoleRecord.__tablename__,
     PermissionRecord.__tablename__,
@@ -269,6 +301,7 @@ __all__ = [
     "Invitation",
     "Membership",
     "Organization",
+    "PasswordResetToken",
     "PermissionRecord",
     "RefreshToken",
     "RolePermission",

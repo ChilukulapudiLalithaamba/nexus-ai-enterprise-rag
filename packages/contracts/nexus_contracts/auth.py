@@ -6,7 +6,7 @@ from datetime import datetime
 from uuid import UUID
 
 from nexus_common.enums import Role
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class _Base(BaseModel):
@@ -47,6 +47,37 @@ class LogoutRequest(_Base):
 class ChangePasswordRequest(_Base):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=12, max_length=128)
+
+
+class ForgotPasswordRequest(_Base):
+    email: EmailStr = Field(description="Account email address")
+
+
+class ResetPasswordRequest(_Base):
+    token: str | None = Field(default=None, min_length=20, max_length=4096, description="Password reset token")
+    reset_token: str | None = Field(default=None, min_length=20, max_length=4096, description="Password reset token")
+    new_password: str = Field(min_length=12, max_length=128, description="New password")
+
+    @model_validator(mode="after")
+    def _require_token(self) -> ResetPasswordRequest:
+        if not self.token and not self.reset_token:
+            raise ValueError("A reset token is required.")
+        return self
+
+
+class ForgotPasswordResponse(_Base):
+    message: str
+    reset_token: str | None = Field(
+        default=None,
+        description="Development-only reset token. Absent in production.",
+    )
+    token: str | None = Field(
+        default=None,
+        description="Development-only reset token (alias of reset_token).",
+    )
+    expires_in: int | None = Field(
+        default=None, description="Reset-token lifetime in seconds"
+    )
 
 
 class TokenPair(_Base):
@@ -122,3 +153,57 @@ class InviteMemberRequest(_Base):
 class MemberRead(_Base):
     user: UserRead
     membership: MembershipRead
+
+
+class OrganizationCreateRequest(_Base):
+    name: str = Field(min_length=2, max_length=160)
+    slug: str | None = Field(default=None, min_length=2, max_length=80)
+
+
+class OrganizationUpdateRequest(_Base):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+
+
+class WorkspaceCreateRequest(_Base):
+    organization_id: UUID | None = None
+    name: str = Field(min_length=2, max_length=160)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class WorkspaceUpdateRequest(_Base):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class InvitationCreateRequest(_Base):
+    organization_id: UUID | None = None
+    workspace_id: UUID | None = None
+    email: EmailStr
+    role: Role = Role.MEMBER
+    expires_in_days: int = Field(default=7, ge=1, le=30)
+
+
+class InvitationRead(_Base):
+    id: UUID
+    organization_id: UUID
+    workspace_id: UUID | None = None
+    email: EmailStr
+    role: Role
+    status: str
+    expires_at: datetime
+    created_at: datetime
+    token: str | None = Field(default=None, description="Development-only invitation token")
+
+
+class InvitationAcceptRequest(_Base):
+    token: str = Field(min_length=20, max_length=4096)
+    full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    password: str | None = Field(default=None, min_length=12, max_length=128)
+
+
+class OrganizationMemberRoleUpdateRequest(_Base):
+    role: Role
+
+
+class WorkspaceMemberRoleUpdateRequest(_Base):
+    role: Role
