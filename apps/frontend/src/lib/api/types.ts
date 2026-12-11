@@ -223,3 +223,104 @@ export interface ReadinessResponse {
   checks: Record<string, { status: string; latency_ms?: number; provider?: string; error?: string }>;
   version: string;
 }
+
+export interface OrganizationSummary {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface WorkspaceSummary {
+  id: string;
+  organization_id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+}
+
+export interface AgentExecution {
+  id: string;
+  thread_id: string;
+  status: string;
+  question: string;
+  risk_level: string;
+  action_type: string;
+  mode?: string | null;
+  plan: Array<Record<string, unknown>>;
+  result?: {
+    answer: string;
+    status: string;
+    plan: Array<Record<string, unknown>>;
+    mode: string;
+    claims: Array<Record<string, unknown>>;
+    citations: Array<Record<string, unknown>>;
+    evidence: Array<Record<string, unknown>>;
+    contradictions: Array<Record<string, unknown>>;
+    gaps: string[];
+    verification_status: string;
+    verification_issues: string[];
+    confidence: number;
+    review_required: boolean;
+    approval?: Record<string, unknown> | null;
+  } | null;
+  error?: string | null;
+  approval_id?: string | null;
+  step_count: number;
+  model_calls: number;
+  retrieval_calls: number;
+  trace_steps: number;
+  created_at: string;
+  updated_at: string;
+  completed_at?: string | null;
+}
+
+export interface AgentTraceStep {
+  step: number;
+  node: string;
+  agent: string;
+  status: string;
+  started_at: string;
+  ended_at?: string | null;
+  duration_ms: number;
+  input_summary: string;
+  output_summary: string;
+  retrieval_refs: string[];
+  model?: string | null;
+  tokens_estimate: number;
+  retries: number;
+  error_category?: string | null;
+}
+
+export interface Approval {
+  id: string;
+  execution_id: string;
+  status: string;
+  action_type: string;
+  risk_level: string;
+  reason: string;
+  plan: Array<Record<string, unknown>>;
+  evidence: Array<Record<string, unknown>>;
+  proposed_answer: string;
+  citations: Array<Record<string, unknown>>;
+  requested_by?: string | null;
+  requested_at: string;
+  expires_at?: string | null;
+  decided_at?: string | null;
+  reviewer_id?: string | null;
+  reviewer_email?: string | null;
+  decision_note?: string | null;
+}
+
+export interface ApprovalPolicy {
+  enabled: boolean;
+  risk_levels: string[];
+  action_types: string[];
+  required_roles: string[];
+  expires_after_minutes: number;
+}
+
+export interface FeedbackSummary {
+  total: number;
+  by_rating: Record<string, number>;
+  by_target_type: Record<string, number>;
+}

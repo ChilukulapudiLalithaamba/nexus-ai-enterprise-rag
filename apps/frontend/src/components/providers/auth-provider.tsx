@@ -11,7 +11,7 @@ import {
   saveProfile,
   saveTokens,
 } from "@/lib/api/session";
-import type { MeResponse } from "@/lib/api/types";
+import type { MeResponse, OrganizationSummary, WorkspaceSummary } from "@/lib/api/types";
 
 type Status = "loading" | "authenticated" | "anonymous";
 
@@ -33,8 +33,14 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   workspaceId: string | null;
+  organizationId: string | null;
+  selectWorkspace: (workspaceId: string) => Promise<void>;
   hasPermission: (permission: string) => boolean;
+  organizations: OrganizationSummary[];
+  workspaces: WorkspaceSummary[];
 }
+
+const WORKSPACE_STORAGE_KEY = "nexus.selected_workspace";
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -42,10 +48,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<Status>("loading");
   const [profile, setProfile] = useState<MeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const workspaceId = profile?.workspace?.id ?? null;
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
+  const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
 
-  // The client is rebuilt only when the active workspace changes, so requests
-  // always carry the workspace the UI is showing.
+  useEffect(() => {
+    const stored = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (stored) setSelectedWorkspaceId(stored);
+  }, []);
+
+  const workspaceId = selectedWorkspaceId ?? profile?.workspace?.id ?? null;
+
   const api = useMemo(
     () => createApiClient(() => getAccessToken(), () => workspaceId),
     [workspaceId],
@@ -63,6 +76,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       saveProfile(me);
       setStatus("authenticated");
       setError(null);
+      if (me.workspace?.id && !selectedWorkspaceId) {
+        setSelectedWorkspaceId(me.workspace.id);
+      }
+      try {
+        const [orgs, ws] = await Promise.all([
+          api.listOrganizations(),
+          api.listWorkspaces(me.organization.id),
+        ]);
+        setOrganizations(orgs);
+        setWorkspaces(ws);
+      } catch {
+        // Organization metadata is optional for the shell.
+      }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         clearSession();
@@ -70,7 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile(null);
       setStatus("anonymous");
     }
-  }, [api]);
+  }, [api, selectedWorkspaceId]);
 
   useEffect(() => {
     const cached = getStoredProfile();
@@ -116,7 +142,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Local sign-out must succeed even when the API is unreachable.
     } finally {
       clearSession();
+      window.localStorage.removeItem(WORKSPACE_STORAGE_KEY);
       setProfile(null);
+      setSelectedWorkspaceId(null);
       setStatus("anonymous");
     }
   }, []);
@@ -124,6 +152,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async () => {
     await loadProfile();
   }, [loadProfile]);
+
+  const selectWorkspace = useCallback(
+    async (nextWorkspaceId: string) => {
+      setSelectedWorkspaceId(nextWorkspaceId);
+      window.localStorage.setItem(WORKSPACE_STORAGE_KEY, nextWorkspaceId);
+      await loadProfile();
+    },
+    [loadProfile],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -135,10 +172,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       register,
       logout,
       refreshProfile,
-      workspaceId: profile?.workspace?.id ?? null,
+      workspaceId,
+      organizationId: profile?.organization.id ?? null,
+      selectWorkspace,
       hasPermission: (permission: string) => profile?.permissions.includes(permission) ?? false,
+      organizations,
+      workspaces,
     }),
-    [status, profile, error, api, login, register, logout, refreshProfile],
+    [status, profile, error, api, login, register, logout, refreshProfile, workspaceId, selectWorkspace, organizations, workspaces],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

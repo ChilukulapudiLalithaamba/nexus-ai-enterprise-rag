@@ -7,6 +7,7 @@ import { useToast } from "@/components/providers/toast-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Markdown } from "@/components/ui/markdown";
 import { Textarea } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -24,7 +25,14 @@ interface ChatMessage {
   citations?: Citation[];
   latency?: number;
   provider?: string;
+  feedback?: "helpful" | "not_helpful" | null;
 }
+
+const SUGGESTED_PROMPTS = [
+  "Summarize the key points in the latest documents.",
+  "What changed between the two policy versions?",
+  "Which sources support this requirement?",
+];
 
 export default function ChatPage() {
   const { api } = useAuth();
@@ -33,6 +41,9 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
+  const [search, setSearch] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const conversations = useResource(() => api.listConversations(), { key: "conversations" });
@@ -40,6 +51,10 @@ export default function ChatPage() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, asking]);
+
+  const filteredConversations = (conversations.data ?? []).filter((conversation) =>
+    conversation.title.toLowerCase().includes(search.trim().toLowerCase()),
+  );
 
   const openConversation = async (conversation: ConversationRead) => {
     try {
@@ -109,6 +124,41 @@ export default function ChatPage() {
     }
   };
 
+  const renameConversation = async (conversation: ConversationRead) => {
+    const title = renameValue.trim();
+    if (!title) return;
+    try {
+      await api.renameConversation(conversation.id, title);
+      setRenamingId(null);
+      setRenameValue("");
+      await conversations.reload();
+    } catch (caught) {
+      push({ title: "Rename failed", description: errorMessage(caught), variant: "error" });
+    }
+  };
+
+  const deleteConversation = async (conversation: ConversationRead) => {
+    if (!window.confirm(`Delete "${conversation.title}"?`)) return;
+    try {
+      await api.deleteConversation(conversation.id);
+      if (conversationId === conversation.id) startNew();
+      await conversations.reload();
+    } catch (caught) {
+      push({ title: "Delete failed", description: errorMessage(caught), variant: "error" });
+    }
+  };
+
+  const sendFeedback = async (message: ChatMessage, rating: "helpful" | "not_helpful") => {
+    try {
+      await api.submitMessageFeedback(message.id, rating);
+      setMessages((current) =>
+        current.map((item) => (item.id === message.id ? { ...item, feedback: rating } : item)),
+      );
+    } catch (caught) {
+      push({ title: "Feedback failed", description: errorMessage(caught), variant: "error" });
+    }
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -121,36 +171,77 @@ export default function ChatPage() {
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
         <Card className="hidden lg:block">
           <CardHeader>
             <CardTitle>Conversations</CardTitle>
             <CardDescription>Recent in this workspace</CardDescription>
           </CardHeader>
-          <CardContent className="max-h-[520px] space-y-1 overflow-y-auto p-2">
-            {conversations.loading ? (
-              <LoadingState rows={2} />
-            ) : conversations.error ? (
-              <p className="p-2 text-xs text-destructive">{conversations.error}</p>
-            ) : conversations.data && conversations.data.length === 0 ? (
-              <p className="p-2 text-xs text-muted-foreground">No conversations yet.</p>
-            ) : (
-              conversations.data?.map((conversation) => (
-                <button
-                  key={conversation.id}
-                  type="button"
-                  onClick={() => void openConversation(conversation)}
-                  className={`w-full rounded-md px-2 py-2 text-left text-xs hover:bg-muted ${
-                    conversationId === conversation.id ? "bg-muted font-medium" : ""
-                  }`}
-                >
-                  <span className="line-clamp-2">{conversation.title}</span>
-                  <span className="mt-0.5 block text-[10px] text-muted-foreground">
-                    {formatDate(conversation.updated_at)}
-                  </span>
-                </button>
-              ))
-            )}
+          <CardContent className="space-y-2 p-2">
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search conversations"
+              aria-label="Search conversations"
+              className="h-9 w-full rounded-md border border-input bg-card px-3 text-xs"
+            />
+            <div className="max-h-[460px] space-y-1 overflow-y-auto">
+              {conversations.loading ? (
+                <LoadingState rows={2} />
+              ) : conversations.error ? (
+                <p className="p-2 text-xs text-destructive">{conversations.error}</p>
+              ) : filteredConversations.length === 0 ? (
+                <p className="p-2 text-xs text-muted-foreground">No conversations found.</p>
+              ) : (
+                filteredConversations.map((conversation) => (
+                  <div key={conversation.id} className="rounded-md px-2 py-2 hover:bg-muted">
+                    {renamingId === conversation.id ? (
+                      <div className="flex gap-1">
+                        <input
+                          value={renameValue}
+                          onChange={(event) => setRenameValue(event.target.value)}
+                          className="h-7 flex-1 rounded border border-input bg-card px-2 text-xs"
+                          aria-label="New conversation title"
+                        />
+                        <Button size="sm" variant="outline" onClick={() => void renameConversation(conversation)}>
+                          Save
+                        </Button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void openConversation(conversation)}
+                        className={`w-full text-left text-xs ${conversationId === conversation.id ? "font-medium" : ""}`}
+                      >
+                        <span className="line-clamp-2">{conversation.title}</span>
+                        <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                          {formatDate(conversation.updated_at)}
+                        </span>
+                      </button>
+                    )}
+                    <div className="mt-1 flex gap-2 text-[10px]">
+                      <button
+                        type="button"
+                        className="text-muted-foreground hover:text-foreground"
+                        onClick={() => {
+                          setRenamingId(conversation.id);
+                          setRenameValue(conversation.title);
+                        }}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        className="text-destructive"
+                        onClick={() => void deleteConversation(conversation)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </CardContent>
         </Card>
 
@@ -160,6 +251,20 @@ export default function ChatPage() {
               <EmptyState
                 title="Ask your first question"
                 description="Example: “How long are customer documents retained?” Answers come with quotes from your documents."
+                action={
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {SUGGESTED_PROMPTS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:bg-muted"
+                        onClick={() => setQuestion(prompt)}
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                }
               />
             ) : (
               messages.map((message) => (
@@ -181,7 +286,11 @@ export default function ChatPage() {
                       </>
                     ) : null}
                   </div>
-                  <p className="whitespace-pre-wrap text-sm">{message.content}</p>
+                  {message.role === "assistant" ? (
+                    <Markdown content={message.content} />
+                  ) : (
+                    <p className="whitespace-pre-wrap text-sm">{message.content}</p>
+                  )}
                   {message.citations && message.citations.length > 0 ? (
                     <ul className="space-y-2">
                       {message.citations.map((citation) => (
@@ -200,10 +309,23 @@ export default function ChatPage() {
                       ))}
                     </ul>
                   ) : null}
-                  {message.role === "assistant" && message.latency ? (
-                    <p className="text-[10px] text-muted-foreground">
-                      {message.provider} · {formatMs(message.latency)}
-                    </p>
+                  {message.role === "assistant" ? (
+                    <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
+                      {message.provider ? <span>{message.provider}</span> : null}
+                      {message.latency ? <span>{formatMs(message.latency)}</span> : null}
+                      {message.feedback ? (
+                        <span>Feedback: {message.feedback.replace("_", " ")}</span>
+                      ) : (
+                        <span className="flex gap-2">
+                          <button type="button" onClick={() => void sendFeedback(message, "helpful")}>
+                            Helpful
+                          </button>
+                          <button type="button" onClick={() => void sendFeedback(message, "not_helpful")}>
+                            Not helpful
+                          </button>
+                        </span>
+                      )}
+                    </div>
                   ) : null}
                 </div>
               ))

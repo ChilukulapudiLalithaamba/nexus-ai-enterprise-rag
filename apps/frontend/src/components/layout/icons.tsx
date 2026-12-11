@@ -77,6 +77,41 @@ export const SunIcon = (props: IconProps) => (
   </Icon>
 );
 
+export const ResearchIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+    <path d="M8 11h6M11 8v6" />
+  </Icon>
+);
+
+export const ApprovalsIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M9 12l2 2 4-4" />
+    <path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z" />
+  </Icon>
+);
+
+export const AnalyticsIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4 20V10M10 20V4M16 20v-6M22 20H2" />
+  </Icon>
+);
+
+export const AuditIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M6 3h9l3 3v15H6z" />
+    <path d="M9 12h6M9 16h4" />
+  </Icon>
+);
+
+export const OrganizationIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M3 21V8l9-5 9 5v13" />
+    <path d="M9 21v-6h6v6" />
+  </Icon>
+);
+
 export const MoonIcon = (props: IconProps) => (
   <Icon {...props}>
     <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" />

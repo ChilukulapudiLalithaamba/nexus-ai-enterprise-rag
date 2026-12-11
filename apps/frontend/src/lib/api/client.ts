@@ -1,5 +1,7 @@
 /** Thin typed client for the NEXUS AI API. */
 
+import { clearSession, getRefreshToken, saveTokens } from "@/lib/api/session";
+
 import type {
   AuditEventRead,
   ChatAnswer,
@@ -7,10 +9,17 @@ import type {
   ConversationRead,
   DocumentRead,
   EvalRunRead,
+  AgentExecution,
+  AgentTraceStep,
+  Approval,
+  ApprovalPolicy,
+  FeedbackSummary,
   HealthResponse,
   IngestionJobRead,
   MeResponse,
   MemberRead,
+  OrganizationSummary,
+  WorkspaceSummary,
   Page,
   ReadinessResponse,
   RegisterResponse,
@@ -48,12 +57,13 @@ interface Envelope<T> {
 }
 
 export interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "DELETE" | "PUT";
   body?: unknown;
   formData?: FormData;
   token?: string | null;
   workspaceId?: string | null;
   signal?: AbortSignal;
+  retryOnAuthFailure?: boolean;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -76,6 +86,32 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new ApiError("Cannot reach the API. Is the backend running?", {
       code: "network_error",
     });
+  }
+
+  if (
+    response.status === 401 &&
+    options.retryOnAuthFailure !== false &&
+    !path.startsWith("/auth/refresh") &&
+    !path.startsWith("/auth/login")
+  ) {
+    const refreshToken = getRefreshToken();
+    if (refreshToken) {
+      try {
+        const refreshed = await apiRequest<TokenPair>("/auth/refresh", {
+          method: "POST",
+          body: { refresh_token: refreshToken },
+          retryOnAuthFailure: false,
+        });
+        saveTokens(refreshed);
+        return apiRequest<T>(path, {
+          ...options,
+          token: refreshed.access_token,
+          retryOnAuthFailure: false,
+        });
+      } catch {
+        clearSession();
+      }
+    }
   }
 
   if (response.status === 204) return undefined as T;
@@ -169,6 +205,18 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
         workspaceId: getWorkspace(),
       }),
 
+    getDocument: (id: string) =>
+      apiRequest<DocumentRead>(`/documents/${id}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    listDocumentChunks: (id: string, limit = 50) =>
+      apiRequest<Array<Record<string, unknown>>>(`/documents/${id}/chunks?limit=${limit}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
     reindexDocument: (id: string) =>
       apiRequest<{ job: IngestionJobRead; accepted: boolean; message: string }>(
         `/documents/${id}/reindex`,
@@ -215,6 +263,36 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
         workspaceId: getWorkspace(),
       }),
 
+    createConversation: () =>
+      apiRequest<ConversationRead>("/chat/conversations", {
+        method: "POST",
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    renameConversation: (id: string, title: string) =>
+      apiRequest<ConversationRead>(`/chat/conversations/${id}`, {
+        method: "PATCH",
+        body: { title },
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    deleteConversation: (id: string) =>
+      apiRequest<void>(`/chat/conversations/${id}`, {
+        method: "DELETE",
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    submitMessageFeedback: (messageId: string, rating: "helpful" | "not_helpful", comment?: string) =>
+      apiRequest<{ recorded: boolean }>(`/chat/messages/${messageId}/feedback`, {
+        method: "POST",
+        body: { rating, comment: comment ?? null },
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
     listMembers: () =>
       apiRequest<MemberRead[]>("/team/members", {
         token: getToken(),
@@ -242,6 +320,160 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
 
     listEvaluationRuns: () =>
       apiRequest<Page<EvalRunRead>>("/evaluation/runs?page=1&size=10", {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    listOrganizations: () =>
+      apiRequest<OrganizationSummary[]>("/organizations", { token: getToken(), workspaceId: getWorkspace() }),
+
+    createWorkspace: (body: { organization_id: string; name: string; description?: string | null }) =>
+      apiRequest<WorkspaceSummary>("/workspaces", {
+        method: "POST",
+        body,
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    listWorkspaces: (organizationId?: string) => {
+      const query = organizationId ? `?organization_id=${organizationId}` : "";
+      return apiRequest<WorkspaceSummary[]>(`/workspaces${query}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      });
+    },
+
+    refreshTokens: (refreshToken: string) =>
+      apiRequest<TokenPair>("/auth/refresh", { method: "POST", body: { refresh_token: refreshToken } }),
+
+    forgotPassword: (email: string) =>
+      apiRequest<{ message: string; reset_token?: string | null; token?: string | null; expires_in?: number | null }>(
+        "/auth/forgot-password",
+        { method: "POST", body: { email } },
+      ),
+
+    resetPassword: (token: string, newPassword: string) =>
+      apiRequest<void>("/auth/reset-password", {
+        method: "POST",
+        body: { token, reset_token: token, new_password: newPassword },
+      }),
+
+    acceptInvitation: (token: string, fullName?: string, password?: string) =>
+      apiRequest<{ membership: Record<string, unknown> }>("/invitations/accept", {
+        method: "POST",
+        body: { token, full_name: fullName, password },
+      }),
+
+    logoutAll: () =>
+      apiRequest<{ revoked_tokens: number }>("/auth/logout-all", {
+        method: "POST",
+        token: getToken(),
+      }),
+
+    runResearch: (body: {
+      question: string;
+      conversation_id?: string | null;
+      top_k?: number;
+      strategy?: string;
+      max_subtasks?: number;
+    }) =>
+      apiRequest<AgentExecution>("/agents/research", {
+        method: "POST",
+        body: {
+          question: body.question,
+          conversation_id: body.conversation_id ?? null,
+          top_k: body.top_k ?? 6,
+          strategy: body.strategy ?? "hybrid",
+          max_subtasks: body.max_subtasks ?? 4,
+        },
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    listAgentExecutions: (limit = 30) =>
+      apiRequest<AgentExecution[]>(`/agents/executions?limit=${limit}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    getAgentExecution: (id: string) =>
+      apiRequest<AgentExecution>(`/agents/executions/${id}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    cancelAgentExecution: (id: string) =>
+      apiRequest<AgentExecution>(`/agents/executions/${id}/cancel`, {
+        method: "POST",
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    getAgentTrace: (id: string) =>
+      apiRequest<AgentTraceStep[]>(`/agents/executions/${id}/trace`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    getApprovalPolicy: () =>
+      apiRequest<ApprovalPolicy>("/agents/approval-policy", {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    updateApprovalPolicy: (body: ApprovalPolicy) =>
+      apiRequest<ApprovalPolicy>("/agents/approval-policy", {
+        method: "PUT",
+        body,
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    listApprovals: (status?: string) => {
+      const query = status ? `?status=${status}` : "";
+      return apiRequest<Approval[]>(`/approvals${query}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      });
+    },
+
+    getApproval: (id: string) =>
+      apiRequest<Approval>(`/approvals/${id}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    decideApproval: (id: string, decision: "approve" | "reject" | "revise", note?: string) =>
+      apiRequest<AgentExecution>(`/approvals/${id}/${decision === "revise" ? "revise" : decision === "reject" ? "reject" : "approve"}`, {
+        method: "POST",
+        body: { note: note ?? null },
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    submitFeedback: (body: {
+      target_type: "rag_answer" | "agent_execution" | "message";
+      target_id?: string | null;
+      rating: string;
+      note?: string | null;
+    }) =>
+      apiRequest<{ id: string }>("/feedback", {
+        method: "POST",
+        body,
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    feedbackSummary: () =>
+      apiRequest<FeedbackSummary>("/feedback/summary", {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    observabilityHealth: () => apiRequest<Record<string, unknown>>("/observability/health"),
+
+    observabilityMetrics: () =>
+      apiRequest<Record<string, unknown>>("/observability/metrics", {
         token: getToken(),
         workspaceId: getWorkspace(),
       }),
