@@ -14,7 +14,7 @@ from typing import Any
 
 from nexus_common.constants import SENSITIVE_LOG_KEYS
 
-from nexus_observability.correlation import get_correlation_id, get_request_id
+from nexus_observability.correlation import get_correlation_id, get_request_id, get_trace_id
 
 REDACTED = "***REDACTED***"
 
@@ -93,6 +93,9 @@ class JsonFormatter(logging.Formatter):
         correlation_id = get_correlation_id()
         if correlation_id:
             payload["correlation_id"] = correlation_id
+        trace_id = get_trace_id()
+        if trace_id:
+            payload["trace_id"] = trace_id
 
         for key, value in record.__dict__.items():
             if key in _RESERVED_ATTRS or key.startswith("_"):

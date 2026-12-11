@@ -59,6 +59,43 @@ async def compare_strategies(
 
 
 @router.get(
+    "/datasets/{dataset_name}",
+    response_model=ApiResponse[dict],
+    summary="One evaluation dataset",
+)
+async def get_dataset(
+    dataset_name: str = Path(),
+    container: Container = Depends(get_container),
+) -> dict:
+    return envelope(container.evaluation.get_dataset(dataset_name))
+
+
+@router.get(
+    "/metrics",
+    response_model=ApiResponse[dict],
+    summary="Aggregate evaluation metrics",
+)
+async def metrics_summary(
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    return envelope(await container.evaluation.metrics_summary(tenant))
+
+
+@router.post(
+    "/agent-runs/{execution_id}",
+    response_model=ApiResponse[dict],
+    summary="Evaluate one agent execution",
+)
+async def evaluate_agent_run(
+    execution_id: UUID = Path(),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    return envelope(await container.evaluation.evaluate_agent_run(tenant, execution_id))
+
+
+@router.get(
     "/runs",
     response_model=ApiResponse[Page[EvalRunRead]],
     summary="Previous evaluation runs",

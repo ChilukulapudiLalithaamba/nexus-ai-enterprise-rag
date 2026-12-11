@@ -26,6 +26,8 @@ const NAV_ITEMS = [
   { href: "/research", label: "Research & agents", icon: ResearchIcon, permission: "agent:read" },
   { href: "/approvals", label: "Approval center", icon: ApprovalsIcon, permission: "approval:decide" },
   { href: "/analytics", label: "Analytics", icon: AnalyticsIcon, permission: "agent:read" },
+  { href: "/observability", label: "Observability", icon: AnalyticsIcon, permission: "agent:read" },
+  { href: "/evaluation", label: "Evaluation", icon: AnalyticsIcon, permission: "evaluation:run" },
   { href: "/audit", label: "Activity & audit", icon: AuditIcon, permission: "audit:read" },
   { href: "/organization", label: "Organization", icon: OrganizationIcon, permission: "org:read" },
   { href: "/settings", label: "Settings", icon: SettingsIcon, permission: null },

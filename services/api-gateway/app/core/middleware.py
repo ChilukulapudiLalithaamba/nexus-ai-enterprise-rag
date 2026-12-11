@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from nexus_common.constants import CORRELATION_ID_HEADER, REQUEST_ID_HEADER
 from nexus_common.exceptions import PayloadTooLargeError, RateLimitedError
@@ -14,10 +15,13 @@ from nexus_common.ids import new_uuid_str
 from nexus_observability.correlation import (
     get_request_id,
     new_request_id,
+    new_trace_id,
     reset_request_id,
+    reset_trace_id,
     sanitize_id,
     set_correlation_id,
     set_request_id,
+    set_trace_id,
 )
 from nexus_observability.logging import get_logger
 from nexus_observability.metrics import Metrics, NoOpMetrics
@@ -41,18 +45,47 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         *,
         max_request_bytes: int = 64 * 1024 * 1024,
         metrics: Metrics | None = None,
+        observability: Any | None = None,
+        container: Any | None = None,
     ) -> None:
         super().__init__(app)
         self.max_request_bytes = max_request_bytes
         self.metrics = metrics or NoOpMetrics()
+        self.observability = observability
+        self.container = container
 
     async def dispatch(self, request: Request, call_next: NextCall) -> Response:
         request_id = sanitize_id(request.headers.get(REQUEST_ID_HEADER)) or new_request_id()
         correlation_id = (
             sanitize_id(request.headers.get(CORRELATION_ID_HEADER)) or request_id
         )
+        trace_id = sanitize_id(request.headers.get("traceparent")) or new_trace_id()
         token = set_request_id(request_id)
         set_correlation_id(correlation_id)
+        trace_token = set_trace_id(trace_id)
+
+        org_id = None
+        workspace_id = None
+        if self.container is not None:
+            auth_header = request.headers.get("Authorization")
+            if auth_header:
+                try:
+                    parts = auth_header.split(None, 1)
+                    if len(parts) == 2 and parts[0].lower() == "bearer":
+                        requested_workspace = None
+                        workspace_header = request.headers.get("X-Workspace-ID")
+                        if workspace_header:
+                            from uuid import UUID
+
+                            requested_workspace = UUID(workspace_header)
+                        tenant = await self.container.identity.resolve_tenant(
+                            parts[1].strip(), requested_workspace_id=requested_workspace
+                        )
+                        org_id = tenant.organization_id
+                        workspace_id = tenant.workspace_id
+                except Exception:
+                    org_id = None
+                    workspace_id = None
 
         try:
             declared_length = request.headers.get("content-length")
@@ -79,6 +112,31 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 {"method": request.method, "path": label},
             )
 
+            status_label = "ok" if response.status_code < 400 else "error"
+            if self.observability is not None:
+                try:
+                    await self.observability.record_request(
+                        trace_id=trace_id,
+                        request_id=request_id,
+                        correlation_id=correlation_id,
+                        organization_id=org_id,
+                        workspace_id=workspace_id,
+                        service="nexus-api-gateway",
+                        operation=f"{request.method} {label}",
+                        status=status_label,
+                        duration_ms=duration * 1000,
+                        metadata={"http_status": response.status_code, "path": label},
+                    )
+                    await self.observability.record_metric(
+                        name="http_request_duration_seconds",
+                        value=duration,
+                        labels={"method": request.method, "path": label, "status": str(response.status_code)},
+                        organization_id=org_id,
+                        workspace_id=workspace_id,
+                    )
+                except Exception as exc:  # best-effort telemetry
+                    logger.debug("observability telemetry failed", exc_info=exc)
+
             response.headers[REQUEST_ID_HEADER] = request_id
             response.headers[CORRELATION_ID_HEADER] = correlation_id
             response.headers["X-Process-Time"] = f"{duration * 1000:.1f}ms"
@@ -86,6 +144,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             return response
         finally:
             reset_request_id(token)
+            reset_trace_id(trace_token)
 
     def _too_large(self, request_id: str, correlation_id: str) -> JSONResponse:
         error = PayloadTooLargeError(

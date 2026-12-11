@@ -91,6 +91,8 @@ def create_app(
         RequestContextMiddleware,
         max_request_bytes=settings.max_request_bytes,
         metrics=app.state.container.metrics,
+        observability=app.state.container.observability,
+        container=app.state.container,
     )
     app.add_middleware(
         RateLimitMiddleware,

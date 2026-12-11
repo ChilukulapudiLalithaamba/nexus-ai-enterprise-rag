@@ -7,6 +7,7 @@ from datetime import datetime
 
 from nexus_common.db.base import Base
 from nexus_common.time import utcnow
+import sqlalchemy as sa
 from sqlalchemy import DateTime, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,6 +16,11 @@ FEEDBACK_TABLES = ("answer_feedback",)
 
 class AnswerFeedback(Base):
     __tablename__ = "answer_feedback"
+    __table_args__ = (
+        sa.Index("ix_answer_feedback_org_created", "organization_id", "created_at"),
+        sa.Index("ix_answer_feedback_workspace", "workspace_id"),
+        sa.Index("ix_answer_feedback_target", "target_type", "target_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID] = mapped_column(

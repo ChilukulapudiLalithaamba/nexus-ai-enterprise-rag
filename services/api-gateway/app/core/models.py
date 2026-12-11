@@ -55,6 +55,14 @@ from retrieval_service.infrastructure.models import (
 )
 
 from app.infrastructure.feedback import FEEDBACK_TABLES, AnswerFeedback
+from app.infrastructure.observability import (
+    OBSERVABILITY_TABLES,
+    ObservabilityAlert,
+    ObservabilityError,
+    ObservabilityMetricEvent,
+    ObservabilitySpan,
+    ObservabilityTrace,
+)
 
 ALL_TABLES: tuple[str, ...] = (
     *IDENTITY_TABLES,
@@ -67,6 +75,7 @@ ALL_TABLES: tuple[str, ...] = (
     *RETRIEVAL_TABLES,
     *AGENT_TABLES,
     *FEEDBACK_TABLES,
+    *OBSERVABILITY_TABLES,
 )
 
 _SERVICE_MODELS = (
@@ -98,6 +107,11 @@ _SERVICE_MODELS = (
     AgentTraceStep,
     AgentApprovalPolicy,
     AnswerFeedback,
+    ObservabilityAlert,
+    ObservabilityError,
+    ObservabilityMetricEvent,
+    ObservabilitySpan,
+    ObservabilityTrace,
 )
 
 

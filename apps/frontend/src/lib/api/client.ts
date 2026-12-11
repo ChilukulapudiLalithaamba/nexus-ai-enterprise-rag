@@ -318,8 +318,40 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
         workspaceId: getWorkspace(),
       }),
 
+    listEvaluationDatasets: () =>
+      apiRequest<string[]>("/evaluation/datasets", { token: getToken(), workspaceId: getWorkspace() }),
+
+    getEvaluationDataset: (name: string) =>
+      apiRequest<Record<string, unknown>>(`/evaluation/datasets/${name}`, { token: getToken(), workspaceId: getWorkspace() }),
+
     listEvaluationRuns: () =>
       apiRequest<Page<EvalRunRead>>("/evaluation/runs?page=1&size=10", {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    runEvaluation: (body: { dataset_name: string; top_k?: number; strategy?: string; include_answer_quality?: boolean }) =>
+      apiRequest<Record<string, unknown>>("/evaluation/runs", {
+        method: "POST",
+        body,
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    compareEvaluation: (body: { dataset_name: string; top_k?: number; strategies?: string[] }) =>
+      apiRequest<Record<string, unknown>>("/evaluation/compare", {
+        method: "POST",
+        body,
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    getEvaluationMetrics: () =>
+      apiRequest<Record<string, unknown>>("/evaluation/metrics", { token: getToken(), workspaceId: getWorkspace() }),
+
+    evaluateAgentRun: (executionId: string) =>
+      apiRequest<Record<string, unknown>>(`/evaluation/agent-runs/${executionId}`, {
+        method: "POST",
         token: getToken(),
         workspaceId: getWorkspace(),
       }),
@@ -474,6 +506,70 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
 
     observabilityMetrics: () =>
       apiRequest<Record<string, unknown>>("/observability/metrics", {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    observabilityTimeseries: (params?: { metric?: string; bucket?: string; since?: string; until?: string }) => {
+      const query = new URLSearchParams();
+      if (params?.metric) query.set("metric", params.metric);
+      if (params?.bucket) query.set("bucket", params.bucket);
+      if (params?.since) query.set("since", params.since);
+      if (params?.until) query.set("until", params.until);
+      return apiRequest<Record<string, unknown>[]>(`/observability/metrics/timeseries?${query.toString()}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      });
+    },
+
+    observabilityTraces: (params?: { page?: number; size?: number; service?: string; operation?: string; status?: string; trace_id?: string; request_id?: string; correlation_id?: string; error_category?: string }) => {
+      const query = new URLSearchParams();
+      query.set("page", String(params?.page ?? 1));
+      query.set("size", String(params?.size ?? 20));
+      if (params?.service) query.set("service", params.service);
+      if (params?.operation) query.set("operation", params.operation);
+      if (params?.status) query.set("status", params.status);
+      if (params?.trace_id) query.set("trace_id", params.trace_id);
+      if (params?.request_id) query.set("request_id", params.request_id);
+      if (params?.correlation_id) query.set("correlation_id", params.correlation_id);
+      if (params?.error_category) query.set("error_category", params.error_category);
+      return apiRequest<Record<string, unknown>>(`/observability/traces?${query.toString()}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      });
+    },
+
+    observabilityTraceDetail: (traceId: string) =>
+      apiRequest<Record<string, unknown>>(`/observability/traces/${traceId}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    observabilityErrors: (params?: { page?: number; size?: number; category?: string }) => {
+      const query = new URLSearchParams();
+      query.set("page", String(params?.page ?? 1));
+      query.set("size", String(params?.size ?? 20));
+      if (params?.category) query.set("category", params.category);
+      return apiRequest<Record<string, unknown>>(`/observability/errors?${query.toString()}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      });
+    },
+
+    observabilityAlerts: (params?: { page?: number; size?: number; severity?: string; status?: string }) => {
+      const query = new URLSearchParams();
+      query.set("page", String(params?.page ?? 1));
+      query.set("size", String(params?.size ?? 20));
+      if (params?.severity) query.set("severity", params.severity);
+      if (params?.status) query.set("status", params.status);
+      return apiRequest<Record<string, unknown>>(`/observability/alerts?${query.toString()}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      });
+    },
+
+    observabilitySummary: () =>
+      apiRequest<Record<string, unknown>>("/observability/summary", {
         token: getToken(),
         workspaceId: getWorkspace(),
       }),

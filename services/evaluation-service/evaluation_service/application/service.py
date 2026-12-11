@@ -38,6 +38,8 @@ from nexus_security.tenant import TenantContext
 from retrieval_service.application.service import RetrievalService
 
 from evaluation_service.application import metrics as M
+from evaluation_service.application.agent_evaluator import evaluate_agent_execution
+from evaluation_service.application.citation_evaluator import evaluate_citations
 from evaluation_service.application.datasets import DatasetLoader
 from evaluation_service.infrastructure.models import EvaluationRun
 
@@ -69,15 +71,66 @@ class EvaluationService:
         *,
         datasets_dir: str | Path | None = None,
         answer_fn: AnswerProvider | None = None,
+        agents: Any = None,
     ) -> None:
         self._database = database
         self._retrieval = retrieval
         self._datasets = DatasetLoader(datasets_dir)
         self._answer_fn = answer_fn
+        self._agents = agents
 
     def list_datasets(self) -> list[str]:
         return self._datasets.list_datasets()
 
+    def get_dataset(self, name: str) -> dict[str, object]:
+        dataset = self._datasets.load(name)
+        return dataset.model_dump(mode="json")
+
+    def evaluate_citations(
+        self,
+        citation_ids: list[str],
+        retrieved_ids: list[str],
+        *,
+        expected_minimum: int = 1,
+    ) -> dict[str, object]:
+        result = evaluate_citations(citation_ids, retrieved_ids, expected_minimum=expected_minimum)
+        return {
+            "total_citations": result.total_citations,
+            "valid_citations": result.valid_citations,
+            "missing_citations": result.missing_citations,
+            "unsupported_citations": result.unsupported_citations,
+            "coverage": result.coverage,
+            "correctness": result.correctness,
+        }
+
+    async def evaluate_agent_run(self, tenant: TenantContext, execution_id: UUID) -> dict[str, object]:
+        tenant.require(Permission.EVALUATION_RUN)
+        tenant.require(Permission.AGENT_READ)
+        if self._agents is None:
+            raise ConflictError("Agent service is not available.", code="agent_service_unavailable")
+        execution = await self._agents.get_execution(tenant, execution_id)
+        payload = execution.model_dump(mode="json")
+        result = evaluate_agent_execution(payload)
+        return {
+            "execution_id": str(execution_id),
+            "completed": result.completed,
+            "approval_required": result.approval_required,
+            "approval_handled": result.approval_handled,
+            "citation_count": result.citation_count,
+            "evidence_count": result.evidence_count,
+            "iteration_count": result.iteration_count,
+            "max_iterations_respected": result.max_iterations_respected,
+            "has_error": result.has_error,
+        }
+
+    async def metrics_summary(self, tenant: TenantContext) -> dict[str, object]:
+        tenant.require(Permission.EVALUATION_RUN)
+        page = await self.list_runs(tenant, PageParams(page=1, size=100))
+        return {
+            "run_count": page.total,
+            "completed_runs": sum(1 for item in page.items if item.status.value == "completed"),
+            "failed_runs": sum(1 for item in page.items if item.status.value == "failed"),
+        }
     # --------------------------------------------------------------- single run
     async def run(self, tenant: TenantContext, request: EvalRunRequest) -> EvalReport:
         tenant.require(Permission.EVALUATION_RUN)

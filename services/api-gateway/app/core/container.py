@@ -309,6 +309,8 @@ class Container:
             audit=audit,
         )
 
+        evaluation._agents = agents
+        evaluation._agents = agents
         feedback = FeedbackService(db)
         observability = ObservabilityService(db)
 

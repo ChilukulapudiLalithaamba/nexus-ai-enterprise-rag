@@ -25,6 +25,7 @@ no model download.
 | Conversations | Owner-scoped conversations with rename, delete, message history, expiry and re-verification of stored citations |
 | Evaluation | Dataset-driven runs with Precision@K, Recall@K, MRR, nDCG@K, Hit Rate@K, MAP@K and a five-strategy comparison |
 | Quality | Per-search quality events (no query text), empty-result and latency summaries, three-class feedback, anonymized export |
+| Observability | Database-backed traces, spans, metrics, errors, alerts, tenant-scoped queries, admin retention cleanup |
 | Audit | Append-only events bound to the caller's transaction |
 | Operations | Health, readiness, metrics, structured logs with redaction, request and correlation IDs |
 | Dashboard | Next.js 15 app: login, register, dashboard, library, documents, chat, team, settings, system health, light and dark themes |
@@ -177,6 +178,14 @@ matrix and the known gaps. Security-relevant decisions are recorded in
 [docs/adr/](docs/adr/) and the requirements in
 [docs/architecture/authentication.md](docs/architecture/authentication.md).
 
+## Phase 7 documentation
+
+- [Final system audit](docs/phase-7/final-system-audit.md)
+- [Security review](docs/phase-7/security-review.md)
+- [Performance benchmark](docs/phase-7/performance-benchmark.md)
+- [Frontend manual QA](docs/phase-7/frontend-manual-qa.md)
+- [Acceptance matrix](docs/phase-7/phase-7-acceptance.md)
+
 ## Implementation status
 
 | Capability | Status |
@@ -191,7 +200,7 @@ matrix and the known gaps. Security-relevant decisions are recorded in
 | Quality events, feedback and anonymized export | Implemented, tested |
 | Audit trail | Implemented, tested |
 | Health, readiness, metrics, logs | Implemented, tested |
-| Alembic migration | Implemented; upgrade, downgrade and `check` verified (2 migrations) |
+| Alembic migration | Implemented; upgrade, downgrade and `check` verified (10 migrations) |
 | Next.js dashboard (9 pages) | Implemented; lint, types, tests and build pass; checked in a browser |
 | PostgreSQL + pgvector path | Code complete, not executed here (no PostgreSQL in the audit environment) |
 | Ollama / sentence-transformers / LangGraph / OCR | Optional adapters, not installed by default |

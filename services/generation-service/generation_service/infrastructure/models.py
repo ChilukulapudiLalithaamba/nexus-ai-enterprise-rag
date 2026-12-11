@@ -32,6 +32,7 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         sa.Index("ix_conversations_workspace_id", "workspace_id"),
         sa.Index("ix_conversations_user_id", "user_id"),
+        sa.Index("ix_conversations_expires_at", "expires_at"),
     )
 
     organization_id: Mapped[UUID] = mapped_column(
