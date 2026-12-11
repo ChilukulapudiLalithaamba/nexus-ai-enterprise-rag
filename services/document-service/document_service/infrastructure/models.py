@@ -64,6 +64,15 @@ class Document(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     doc_metadata: Mapped[dict[str, Any]] = mapped_column(
         sa.JSON, nullable=False, default=dict
     )
+    # Phase 3 additions: duplicate/version bookkeeping and processing config.
+    duplicate_of_document_id: Mapped[UUID | None] = mapped_column(
+        sa.Uuid(as_uuid=True), sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+    )
+    processing_config: Mapped[dict[str, Any]] = mapped_column(
+        sa.JSON, nullable=False, default=dict
+    )
+    last_processed_version: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
+    restored_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class DocumentVersion(UUIDPrimaryKeyMixin, Base):
@@ -83,6 +92,18 @@ class DocumentVersion(UUIDPrimaryKeyMixin, Base):
     sha256: Mapped[str] = mapped_column(sa.String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     ingested_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # Phase 3 additions
+    parent_version_id: Mapped[UUID | None] = mapped_column(
+        sa.Uuid(as_uuid=True), sa.ForeignKey("document_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    is_current: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=True)
+    parser_version: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
+    processing_duration_ms: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
+    extracted_metadata: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False, default=dict)
+    change_summary: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False, default=dict)
+    restored_from_version_id: Mapped[UUID | None] = mapped_column(
+        sa.Uuid(as_uuid=True), sa.ForeignKey("document_versions.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class DocumentChunk(UUIDPrimaryKeyMixin, Base):
@@ -120,6 +141,7 @@ class DocumentChunk(UUIDPrimaryKeyMixin, Base):
         nullable=False,
     )
     ordinal: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    chunk_index: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0)
     content: Mapped[str] = mapped_column(sa.Text, nullable=False)
     token_count: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0)
     char_count: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0)
@@ -132,6 +154,20 @@ class DocumentChunk(UUIDPrimaryKeyMixin, Base):
         sa.JSON, nullable=False, default=dict
     )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    # Phase 3 additions
+    chunk_id: Mapped[str | None] = mapped_column(sa.String(128), nullable=True)
+    parent_chunk_id: Mapped[UUID | None] = mapped_column(
+        sa.Uuid(as_uuid=True),
+        sa.ForeignKey("document_chunks.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    block_type: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
+    section_heading: Mapped[str | None] = mapped_column(sa.String(255), nullable=True)
+    source_location: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False, default=dict)
+    checksum: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
+    is_parent: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=False)
+    language: Mapped[str | None] = mapped_column(sa.String(16), nullable=True)
+    version_number: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
 
 
 DOCUMENT_TABLES: tuple[str, ...] = (

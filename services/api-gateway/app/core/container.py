@@ -13,6 +13,9 @@ from audit_service.application.service import AuditQueryService, SqlAuditWriter
 from document_service.application.service import DocumentService
 from document_service.application.validation import UploadValidator
 from document_service.infrastructure.storage import LocalFileStorage, StorageBackend
+from embedding_service.application.indexer import EmbeddingIndexer
+from embedding_service.application.jobs import EmbeddingJobService
+from embedding_service.application.service import EmbeddingService
 from evaluation_service.application.service import EvaluationService
 from generation_service.application.service import GenerationService
 from identity_service.application.service import IdentityService
@@ -32,7 +35,8 @@ from nexus_observability.metrics import Metrics, NoOpMetrics, PrometheusMetrics
 from nexus_observability.tracing import Tracer, build_tracer
 from nexus_security.jwt import JwtService
 from nexus_security.tenant import TenantContext
-from retrieval_service.application.reranking import LexicalReranker, NoOpReranker
+from retrieval_service.application.quality import RetrievalQualityService
+from retrieval_service.application.reranking import build_reranker
 from retrieval_service.application.service import RetrievalService
 
 from app.core import models as _models  # noqa: F401 - registers all tables
@@ -49,6 +53,9 @@ class Container:
     jwt: JwtService
     llm: LLMProvider
     embeddings: EmbeddingProvider
+    embedding_indexer: EmbeddingIndexer
+    embedding_jobs: EmbeddingJobService
+    embedding_index: EmbeddingService
     audit_writer: AuditWriter
     identity: IdentityService
     documents: DocumentService
@@ -87,6 +94,15 @@ class Container:
         )
         store = storage or LocalFileStorage(settings.resolved_storage_path())
 
+        if metrics is None:
+            if settings.environment == "test":
+                metrics = NoOpMetrics()
+            else:
+                try:
+                    metrics = PrometheusMetrics()
+                except RuntimeError:  # pragma: no cover - prometheus optional
+                    metrics = NoOpMetrics()
+
         jwt = JwtService(
             settings.secret_key.get_secret_value(),
             algorithm=settings.jwt_algorithm,
@@ -116,7 +132,25 @@ class Container:
                 dimensions=settings.embedding_dimensions,
                 base_url=settings.embedding_base_url,
                 timeout_seconds=settings.llm_timeout_seconds,
+                batch_size=settings.embedding_batch_size,
+                max_attempts=settings.embedding_max_attempts,
             )
+        )
+        indexer = EmbeddingIndexer(
+            db,
+            embeddings,
+            batch_size=settings.embedding_batch_size,
+            max_attempts=settings.embedding_max_attempts,
+            index_type=settings.embedding_index_type,
+            index_parameters=settings.embedding_index_parameters(),
+            metrics=metrics,
+        )
+        embedding_jobs = EmbeddingJobService(
+            db,
+            indexer,
+            run_mode=settings.embedding_job_run_mode,
+            max_attempts=settings.embedding_job_max_attempts,
+            concurrency=settings.embedding_worker_concurrency,
         )
 
         audit = audit_writer or SqlAuditWriter(db, enabled=settings.audit_enabled)
@@ -135,9 +169,20 @@ class Container:
             chunk_size=settings.chunk_size,
             chunk_overlap=settings.chunk_overlap,
             min_chunk_chars=settings.min_chunk_chars,
+            max_chunk_chars=settings.chunk_max_chars,
+            max_chunks_per_document=settings.max_chunks_per_document,
+            strategy=settings.chunking_strategy,
+            language=settings.chunk_language,
+            parent_child=settings.parent_child_chunking,
         )
         pipeline = IngestionPipeline(
-            db, store, embeddings, chunking=chunking, ocr=ocr, audit=audit
+            db,
+            store,
+            embeddings,
+            chunking=chunking,
+            ocr=ocr,
+            audit=audit,
+            indexer=indexer if settings.embedding_index_on_ingest else None,
         )
         ingestion = IngestionService(
             db,
@@ -156,14 +201,35 @@ class Container:
             ),
             ingestion=ingestion,
             audit=audit,
+            duplicate_policy=settings.duplicate_policy,
         )
 
+        reranker = build_reranker(
+            settings.effective_reranker_mode,
+            model=settings.reranker_model,
+            threshold=settings.reranker_threshold,
+            device=settings.reranker_device,
+            batch_size=settings.reranker_batch_size,
+            max_candidates=settings.reranker_max_candidates,
+        )
+        retrieval_quality = RetrievalQualityService(db, metrics=metrics)
         retrieval = RetrievalService(
             db,
             embeddings,
             rrf_k=settings.retrieval_rrf_k,
             candidate_multiplier=settings.retrieval_candidate_multiplier,
-            reranker=LexicalReranker() if settings.rerank_enabled else NoOpReranker(),
+            reranker=reranker,
+            dense_weight=settings.retrieval_dense_weight,
+            lexical_weight=settings.retrieval_lexical_weight,
+            candidate_limit=settings.retrieval_candidate_limit,
+            max_queries=settings.retrieval_max_queries,
+            max_per_document=settings.retrieval_max_per_document,
+            max_parent_chars=settings.retrieval_max_parent_chars,
+            rerank_top_n=settings.reranker_top_n,
+            metrics=metrics,
+            quality=retrieval_quality,
+            search_timeout_seconds=settings.retrieval_timeout_seconds,
+            hnsw_ef_search=settings.retrieval_hnsw_ef_search,
         )
 
         generation = GenerationService(
@@ -188,21 +254,14 @@ class Container:
             )
             return answer.answer, [citation.quote for citation in answer.citations]
 
+        embedding_index = EmbeddingService(db, indexer, embedding_jobs, audit=audit)
+
         evaluation = EvaluationService(
             db,
             retrieval,
             datasets_dir=settings.datasets_dir,
             answer_fn=evaluate_answer if settings.llm_provider != "extractive" else None,
         )
-
-        if metrics is None:
-            if settings.environment == "test":
-                metrics = NoOpMetrics()
-            else:
-                try:
-                    metrics = PrometheusMetrics()
-                except RuntimeError:  # pragma: no cover - prometheus optional
-                    metrics = NoOpMetrics()
 
         tracer = build_tracer(
             service_name="nexus-api-gateway",
@@ -218,6 +277,9 @@ class Container:
             jwt=jwt,
             llm=llm,
             embeddings=embeddings,
+            embedding_indexer=indexer,
+            embedding_jobs=embedding_jobs,
+            embedding_index=embedding_index,
             audit_writer=audit,
             identity=identity,
             documents=documents,
@@ -249,6 +311,7 @@ class Container:
 
     async def shutdown(self) -> None:
         await self.ingestion.shutdown()
+        await self.embedding_jobs.shutdown()
         await self.database.dispose()
         logger.info("container shut down")
 
@@ -256,6 +319,8 @@ class Container:
         return {
             **self.settings.safe_dict(),
             "ingestion_runner": self.ingestion.runner_mode,
+            "embedding_job_runner": self.embedding_jobs.runner_mode,
+            "embedding_index_type": self.embedding_indexer.index_type,
             "retrieval_backend": self.retrieval.backend,
             "llm_provider": self.llm.name,
             "llm_model": self.llm.model,

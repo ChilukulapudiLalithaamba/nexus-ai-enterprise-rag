@@ -26,6 +26,7 @@ MODULE_ROOTS = (
     "services/identity-service",
     "services/document-service",
     "services/ingestion-service",
+    "services/embedding-service",
     "services/retrieval-service",
     "services/ai-orchestrator",
     "services/generation-service",

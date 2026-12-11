@@ -36,6 +36,7 @@ OPENAPI_TAGS = [
     {"name": "team", "description": "Organization membership and roles."},
     {"name": "documents", "description": "Upload, list, inspect and delete documents."},
     {"name": "ingestion", "description": "Extraction, chunking and indexing jobs."},
+    {"name": "embeddings", "description": "Vector generation, index status and re-index jobs."},
     {"name": "retrieval", "description": "Dense, sparse and hybrid search."},
     {"name": "chat", "description": "Citation-grounded question answering."},
     {"name": "evaluation", "description": "Retrieval and answer-quality metrics."},

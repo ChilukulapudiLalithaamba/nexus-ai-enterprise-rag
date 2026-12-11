@@ -20,9 +20,10 @@ no model download.
 | Multi-tenancy | Organizations → workspaces → memberships, RBAC (`super_admin`, `org_admin`, `workspace_admin`, `member`, `viewer`), per-request tenant context |
 | Documents | Upload PDF/DOCX/TXT/MD/CSV/HTML, signature and size validation, SHA-256 dedupe, versioning, soft delete, re-index |
 | Ingestion | Extract → chunk → embed → index, job states, retries, idempotent jobs |
-| Retrieval | Dense (pgvector) + sparse (PostgreSQL FTS or SQLite fallback), RRF fusion, optional lexical rerank, metadata and tenant filters |
+| Retrieval | Dense (pgvector) + lexical BM25 (PostgreSQL FTS or SQLite fallback), weighted RRF, reranking, multi-query, parent expansion, metadata and tenant filters |
 | Answers | Extractive or provider-backed answers, citation validation against retrieved text, explicit refusal when evidence is weak |
-| Evaluation | Dataset-driven runs with recall@k, precision@k, MRR, nDCG, latency |
+| Evaluation | Dataset-driven runs with Precision@K, Recall@K, MRR, nDCG@K, Hit Rate@K, MAP@K and a five-strategy comparison |
+| Quality | Per-search quality events (no query text), empty-result and latency summaries, three-class feedback, anonymized export |
 | Audit | Append-only events bound to the caller's transaction |
 | Operations | Health, readiness, metrics, structured logs with redaction, request and correlation IDs |
 | Dashboard | Next.js 15 app: login, register, dashboard, library, documents, chat, team, settings, system health, light and dark themes |
@@ -86,7 +87,9 @@ packages/observability   logging, redaction, correlation, metrics, tracing
 packages/ai-core         LLM and embedding provider ports and adapters
 infrastructure/database  Alembic migrations
 benchmarks/datasets      evaluation dataset and seed documents
+benchmarks/reports       measured benchmark reports (JSON + Markdown)
 docs/                    architecture, ADRs, API, security, testing, roadmap
+scripts/                 dev_api.py, seed_demo.py, benchmark_retrieval.py
 scripts/                 dev_api.py, seed_demo.py
 tests/                   unit, integration and security-boundary tests
 ```
@@ -180,8 +183,9 @@ matrix and the known gaps. Security-relevant decisions are recorded in
 | Authentication, RBAC, tenant isolation | Implemented, tested |
 | Document upload, validation, dedupe, delete | Implemented, tested |
 | Ingestion pipeline and job lifecycle | Implemented, tested |
-| Hybrid retrieval, RRF, citations, refusal | Implemented, tested |
-| Evaluation harness | Implemented; small 3-document dataset |
+| Hybrid retrieval, RRF, BM25, reranking, parent and temporal retrieval | Implemented, tested |
+| Evaluation harness, metrics and strategy comparison | Implemented, tested; small 3-document dataset |
+| Quality events, feedback and anonymized export | Implemented, tested |
 | Audit trail | Implemented, tested |
 | Health, readiness, metrics, logs | Implemented, tested |
 | Alembic migration | Implemented; upgrade, downgrade and `check` verified (2 migrations) |
@@ -223,7 +227,12 @@ that matter most:
 * Rate limiting and the ingestion runner are in-process: one API replica only.
 * No email delivery, SSO, MFA, OCR by default, or object storage adapter.
 * The evaluation dataset has three documents; its metrics show the pipeline works,
-  not that answer quality is good.
+  not that answer quality is good. On this dataset lexical, hybrid and multi-query
+  tie, so the benchmark does not show that hybrid search is better.
+* The cross-encoder reranker is optional and was not installed for the recorded
+  benchmark; its row reports `reranked_results: false`.
+* Quality events add one database write per search. Measure this on your hardware
+  before enabling it at high request rates.
 * Development toolchain advisories (vitest/vite) require a major version bump.
 
 ## Phase 2 additions
@@ -234,6 +243,30 @@ that matter most:
 * Logout-all and session revocation.
 * Rate limiting and security headers (in-process limiter for development).
 * Integration tests for organization, workspace, invitation and cross-tenant access.
+
+## Phase 4 retrieval quality
+
+Measure retrieval instead of assuming it works:
+
+```powershell
+.venv\Scripts\python scripts\benchmark_retrieval.py
+```
+
+The script compares five strategies on the labelled dataset and runs a scale test
+at 20, 100 and 300 synthetic documents. It writes
+[benchmarks/reports/retrieval-benchmark.md](benchmarks/reports/retrieval-benchmark.md)
+and prints the same numbers. On the recorded run, hybrid retrieval averaged
+7.3 ms per search at k=3 and 1675 ms at 300 SQLite documents; PostgreSQL was not
+available, so pgvector numbers are not claimed.
+
+API surface: `POST /evaluation/compare`, `POST /retrieval/feedback`,
+`GET /retrieval/quality`, `GET /retrieval/feedback/export`.
+
+Read [docs/architecture/retrieval-evaluation.md](docs/architecture/retrieval-evaluation.md)
+for the formulas, dataset format and results, and
+[docs/architecture/retrieval-security.md](docs/architecture/retrieval-security.md)
+for the isolation tests. The 30-item acceptance matrix is in
+[docs/architecture/phase-4-acceptance.md](docs/architecture/phase-4-acceptance.md).
 
 ## Roadmap
 

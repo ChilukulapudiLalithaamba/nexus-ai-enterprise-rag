@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from nexus_ai_core.config import model_spec
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -66,7 +67,7 @@ class Settings(BaseSettings):
     storage_backend: Literal["local"] = "local"
     storage_path: str = "./data/documents"
     max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
-    allowed_extensions: str = ".pdf,.docx,.txt,.md,.markdown,.csv,.html,.htm"
+    allowed_extensions: str = ".pdf,.docx,.txt,.md,.markdown,.csv,.html,.htm,.xlsx,.pptx,.json"
 
     # ---------------------------------------------------------- ingestion
     ingestion_run_mode: Literal["inline", "background"] = "inline"
@@ -74,6 +75,12 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=1000, ge=200, le=8000)
     chunk_overlap: int = Field(default=150, ge=0, le=4000)
     min_chunk_chars: int = Field(default=80, ge=0, le=2000)
+    chunking_strategy: str = "sentence"
+    chunk_max_chars: int = Field(default=8000, ge=200, le=16000)
+    max_chunks_per_document: int = Field(default=5000, ge=1, le=100_000)
+    parent_child_chunking: bool = False
+    chunk_language: str | None = Field(default=None, max_length=16)
+    duplicate_policy: Literal["reject", "reuse", "version"] = "reuse"
     ocr_enabled: bool = False
     ocr_language: str = "eng"
 
@@ -81,7 +88,24 @@ class Settings(BaseSettings):
     retrieval_top_k: int = Field(default=8, ge=1, le=50)
     retrieval_rrf_k: int = Field(default=60, ge=1, le=1000)
     retrieval_candidate_multiplier: int = Field(default=4, ge=1, le=20)
+    retrieval_candidate_limit: int = Field(default=2000, ge=50, le=10_000)
+    retrieval_dense_weight: float = Field(default=1.0, ge=0.0, le=10.0)
+    retrieval_lexical_weight: float = Field(default=1.0, ge=0.0, le=10.0)
+    retrieval_max_queries: int = Field(default=4, ge=1, le=8)
+    retrieval_max_per_document: int = Field(default=2, ge=1, le=20)
+    retrieval_max_parent_chars: int = Field(default=4000, ge=100, le=16_000)
+    retrieval_expand_parents: bool = False
+    retrieval_multi_query: bool = False
+    retrieval_timeout_seconds: float = Field(default=10.0, gt=0.1, le=120.0)
+    retrieval_min_score: float | None = Field(default=None, ge=0.0, le=1.0)
     rerank_enabled: bool = False
+    reranker_mode: Literal["none", "lexical", "cross_encoder"] = "none"
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    reranker_top_n: int = Field(default=20, ge=1, le=100)
+    reranker_threshold: float | None = None
+    reranker_device: str = "cpu"
+    reranker_batch_size: int = Field(default=16, ge=1, le=128)
+    reranker_max_candidates: int = Field(default=50, ge=1, le=200)
     max_context_tokens: int = Field(default=1800, ge=100, le=32000)
 
     # ---------------------------------------------------------------- AI
@@ -96,6 +120,17 @@ class Settings(BaseSettings):
     embedding_model: str = "hashing-lexical"
     embedding_dimensions: int = Field(default=SUPPORTED_EMBEDDING_DIMENSIONS, ge=1, le=4096)
     embedding_base_url: str | None = "http://localhost:11434"
+    embedding_batch_size: int = Field(default=32, ge=1, le=256)
+    embedding_max_attempts: int = Field(default=3, ge=1, le=10)
+    embedding_index_on_ingest: bool = True
+    embedding_index_type: Literal["hnsw", "ivfflat", "flat"] = "hnsw"
+    retrieval_hnsw_ef_search: int = Field(default=40, ge=1, le=1000)
+    embedding_index_hnsw_m: int = Field(default=16, ge=2, le=64)
+    embedding_index_hnsw_ef_construction: int = Field(default=64, ge=4, le=512)
+    embedding_index_ivfflat_lists: int = Field(default=100, ge=1, le=10_000)
+    embedding_job_run_mode: Literal["inline", "background"] = "inline"
+    embedding_job_max_attempts: int = Field(default=3, ge=1, le=10)
+    embedding_worker_concurrency: int = Field(default=1, ge=1, le=8)
     orchestrator_prefer_langgraph: bool = False
 
     # ------------------------------------------------------------- audit
@@ -157,10 +192,22 @@ class Settings(BaseSettings):
             )
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE.")
+        if self.min_chunk_chars > self.chunk_size:
+            raise ValueError("MIN_CHUNK_CHARS must not be larger than CHUNK_SIZE.")
+        if self.chunk_max_chars < self.chunk_size:
+            raise ValueError("CHUNK_MAX_CHARS must be at least CHUNK_SIZE.")
         if self.llm_provider == "openai_compatible" and not self.llm_base_url:
             raise ValueError("LLM_BASE_URL is required when LLM_PROVIDER=openai_compatible.")
         if self.embedding_provider in ("ollama",) and not self.embedding_base_url:
             raise ValueError("EMBEDDING_BASE_URL is required for the ollama embedding provider.")
+        spec = model_spec(self.embedding_model)
+        if spec is not None and spec.provider != self.embedding_provider:
+            raise ValueError(
+                f"EMBEDDING_MODEL '{self.embedding_model}' belongs to provider "
+                f"'{spec.provider}', not '{self.embedding_provider}'."
+            )
+        if self.retrieval_dense_weight == 0 and self.retrieval_lexical_weight == 0:
+            raise ValueError("At least one retrieval weight must be greater than zero.")
         return self
 
     # ------------------------------------------------------------ helpers
@@ -188,6 +235,25 @@ class Settings(BaseSettings):
         path = Path(self.storage_path)
         return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
 
+    @property
+    def effective_reranker_mode(self) -> str:
+        """RERANK_ENABLED is kept for older configs; the explicit mode wins."""
+        if self.reranker_mode != "none":
+            return self.reranker_mode
+        return "lexical" if self.rerank_enabled else "none"
+
+    def embedding_index_parameters(self) -> dict[str, int | str]:
+        """Build parameters for the configured index type."""
+        if self.embedding_index_type == "hnsw":
+            return {
+                "m": self.embedding_index_hnsw_m,
+                "ef_construction": self.embedding_index_hnsw_ef_construction,
+                "distance": "cosine",
+            }
+        if self.embedding_index_type == "ivfflat":
+            return {"lists": self.embedding_index_ivfflat_lists, "distance": "cosine"}
+        return {"distance": "cosine"}
+
     def llm_provider_kwargs(self) -> dict[str, str | float | None]:
         return {
             "base_url": self.llm_base_url,
@@ -204,10 +270,14 @@ class Settings(BaseSettings):
             "llm_provider": self.llm_provider,
             "llm_model": self.llm_model,
             "embedding_provider": self.embedding_provider,
+            "embedding_model": self.embedding_model,
             "embedding_dimensions": self.embedding_dimensions,
+            "embedding_index_type": self.embedding_index_type,
             "ingestion_run_mode": self.ingestion_run_mode,
             "ocr_enabled": self.ocr_enabled,
             "rerank_enabled": self.rerank_enabled,
+            "reranker_mode": self.reranker_mode,
+            "retrieval_candidate_limit": self.retrieval_candidate_limit,
             "log_level": self.log_level,
             "otel_enabled": self.otel_enabled,
             "audit_enabled": self.audit_enabled,

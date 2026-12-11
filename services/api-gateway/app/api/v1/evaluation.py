@@ -7,7 +7,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path
 from nexus_common.pagination import Page, PageParams
 from nexus_common.responses import ApiResponse
-from nexus_contracts.evaluation import EvalReport, EvalRunRead, EvalRunRequest
+from nexus_contracts.evaluation import (
+    ComparisonReport,
+    ComparisonRequest,
+    EvalReport,
+    EvalRunRead,
+    EvalRunRequest,
+)
 from nexus_security.tenant import TenantContext
 
 from app.core.container import Container
@@ -37,6 +43,19 @@ async def create_run(
     tenant: TenantContext = Depends(get_tenant),
 ) -> dict:
     return envelope(await container.evaluation.run(tenant, payload))
+
+
+@router.post(
+    "/compare",
+    response_model=ApiResponse[ComparisonReport],
+    summary="Run one dataset through several retrieval strategies and compare them",
+)
+async def compare_strategies(
+    payload: ComparisonRequest,
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    return envelope(await container.evaluation.compare(tenant, payload))
 
 
 @router.get(

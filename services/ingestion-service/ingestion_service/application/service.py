@@ -60,11 +60,13 @@ class IngestionService:
         workspace_id: UUID,
         requested_by: UUID | None = None,
         start: bool = True,
+        force: bool = False,
     ) -> UUID:
         """Create (or reuse) the single job for a document version.
 
         Idempotent: one version has one job. A previously failed job is reset to
-        ``pending`` and its attempt counter is kept.
+        ``pending`` and its attempt counter is kept. ``force`` resets even a
+        succeeded job, which is what reprocessing needs.
         """
         async with self._database.transaction() as session:
             repository = IngestionRepository(session)
@@ -72,10 +74,12 @@ class IngestionService:
             if existing is not None:
                 if existing.state in (IngestionState.PENDING, IngestionState.RUNNING):
                     return existing.id
-                if existing.state is IngestionState.SUCCEEDED:
+                if existing.state is IngestionState.SUCCEEDED and not force:
                     return existing.id
                 existing.state = IngestionState.PENDING
                 existing.error_message = None
+                if force:
+                    existing.attempts = 0
                 job_id = existing.id
             else:
                 job = await repository.add_job(

@@ -14,6 +14,12 @@ from document_service.infrastructure.models import (
     DocumentChunk,
     DocumentVersion,
 )
+from embedding_service.infrastructure.models import (
+    EMBEDDING_TABLES,
+    ChunkEmbedding,
+    EmbeddingIndex,
+    EmbeddingJob,
+)
 from evaluation_service.infrastructure.models import EVALUATION_TABLES, EvaluationRun
 from generation_service.infrastructure.models import (
     GENERATION_TABLES,
@@ -35,14 +41,21 @@ from identity_service.infrastructure.models import (
 )
 from ingestion_service.infrastructure.models import INGESTION_TABLES, IngestionJob
 from nexus_common.db.base import Base
+from retrieval_service.infrastructure.models import (
+    RETRIEVAL_TABLES,
+    RetrievalEvent,
+    RetrievalFeedback,
+)
 
 ALL_TABLES: tuple[str, ...] = (
     *IDENTITY_TABLES,
     *DOCUMENT_TABLES,
     *INGESTION_TABLES,
+    *EMBEDDING_TABLES,
     *GENERATION_TABLES,
     *AUDIT_TABLES,
     *EVALUATION_TABLES,
+    *RETRIEVAL_TABLES,
 )
 
 _SERVICE_MODELS = (
@@ -60,10 +73,15 @@ _SERVICE_MODELS = (
     DocumentVersion,
     DocumentChunk,
     IngestionJob,
+    ChunkEmbedding,
+    EmbeddingIndex,
+    EmbeddingJob,
     Conversation,
     Message,
     AuditEvent,
     EvaluationRun,
+    RetrievalEvent,
+    RetrievalFeedback,
 )
 
 

@@ -9,6 +9,7 @@ from app.api.v1 import (
     auth,
     chat,
     documents,
+    embeddings,
     evaluation,
     health,
     ingestion,
@@ -27,7 +28,9 @@ api_router.include_router(workspaces.router)
 api_router.include_router(invitations.router)
 api_router.include_router(documents.router)
 api_router.include_router(ingestion.router)
+api_router.include_router(embeddings.router)
 api_router.include_router(retrieval.router)
+api_router.include_router(retrieval.advanced_router)
 api_router.include_router(chat.router)
 api_router.include_router(evaluation.router)
 api_router.include_router(audit.router)

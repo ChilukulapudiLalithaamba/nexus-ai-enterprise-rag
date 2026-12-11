@@ -38,7 +38,9 @@ class HashingEmbeddingProvider(EmbeddingProvider):
     """Signed feature hashing over word unigrams and bigrams."""
 
     name = "hashing"
+    version = "1.0.0"
     is_remote = False
+    max_batch_size = 256
 
     def __init__(self, model: str = "hashing-lexical", dimensions: int = 384) -> None:
         super().__init__(model=model, dimensions=dimensions)

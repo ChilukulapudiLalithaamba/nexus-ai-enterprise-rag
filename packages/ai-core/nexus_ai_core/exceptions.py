@@ -44,10 +44,17 @@ class EmbeddingDimensionError(AICoreError):
     default_message = "The embedding dimension does not match the index."
 
 
+class InvalidEmbeddingError(AICoreError):
+    status_code = 422
+    code = "ai_invalid_embedding"
+    default_message = "The embedding input or output is invalid."
+
+
 __all__ = [
     "AICoreError",
     "ContextOverflowError",
     "EmbeddingDimensionError",
+    "InvalidEmbeddingError",
     "ModelNotFoundError",
     "ProviderConfigurationError",
     "ProviderTimeoutError",

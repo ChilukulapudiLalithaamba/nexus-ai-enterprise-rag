@@ -12,7 +12,7 @@ async def test_upload_index_and_inspect_document(client: httpx.AsyncClient, acco
     assert accepted["duplicate"] is False
     assert accepted["ingestion_job_id"]
     document = accepted["document"]
-    assert document["status"] == "indexed", "inline ingestion must finish before the response"
+    assert document["status"] == "extracted", "inline ingestion must finish before the response"
     assert document["chunk_count"] >= 1
     assert document["mime_type"] == "text/plain"
 

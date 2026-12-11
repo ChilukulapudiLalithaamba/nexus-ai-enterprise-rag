@@ -6,13 +6,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Path, Query, Response, UploadFile, status
 from nexus_common.enums import DocumentStatus
-from nexus_common.exceptions import PayloadTooLargeError
+from nexus_common.exceptions import PayloadTooLargeError, ValidationError
 from nexus_common.pagination import Page, PageParams
 from nexus_common.responses import ApiResponse
 from nexus_contracts.documents import (
     ChunkRead,
     DocumentDetail,
     DocumentRead,
+    DocumentVersionRead,
+    ReprocessRequest,
     UploadAccepted,
 )
 from nexus_contracts.ingestion import IngestionJobRead, IngestionTriggerResponse
@@ -53,6 +55,196 @@ async def upload_document(
         title=title,
     )
     return envelope(result)
+
+
+@router.post(
+    "/batch",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ApiResponse[list[UploadAccepted]],
+    summary="Upload multiple documents",
+)
+async def upload_documents_batch(
+    files: list[UploadFile] = File(description="Documents to store and index"),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    if not files:
+        raise ValidationError("At least one file is required.")
+    if len(files) > 20:
+        raise ValidationError("Too many files in one batch.", details={"max_files": 20})
+    results: list[UploadAccepted] = []
+    for upload in files:
+        limit = container.settings.max_upload_bytes
+        data = await upload.read(limit + 1)
+        if len(data) > limit:
+            raise PayloadTooLargeError(
+                f"The file exceeds the {limit // (1024 * 1024)} MB limit.",
+                details={"max_bytes": limit, "filename": upload.filename},
+            )
+        result = await container.documents.upload(
+            tenant,
+            filename=upload.filename or "document",
+            content_type=upload.content_type,
+            data=data,
+        )
+        results.append(result)
+    return envelope(results)
+
+
+@router.get(
+    "/{document_id}/download",
+    summary="Download the original stored document",
+)
+async def download_document(
+    document_id: UUID = Path(),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> Response:
+    data, filename, content_type = await container.documents.download_document(tenant, document_id)
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/{document_id}/versions",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ApiResponse[DocumentVersionRead],
+    summary="Upload a new version without overwriting the previous one",
+)
+async def upload_version(
+    document_id: UUID = Path(),
+    file: UploadFile = File(description="The new document version"),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    limit = container.settings.max_upload_bytes
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise PayloadTooLargeError(
+            f"The file exceeds the {limit // (1024 * 1024)} MB limit.",
+            details={"max_bytes": limit},
+        )
+    version = await container.documents.upload_version(
+        tenant,
+        document_id,
+        filename=file.filename or "document",
+        content_type=file.content_type,
+        data=data,
+    )
+    return envelope(version)
+
+
+@router.post(
+    "/{document_id}/versions/{version_number}/restore",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ApiResponse[DocumentVersionRead],
+    summary="Restore an old version as a new current version",
+)
+async def restore_version(
+    document_id: UUID = Path(),
+    version_number: int = Path(ge=1),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    version = await container.documents.restore_version(
+        tenant, document_id, version_number
+    )
+    return envelope(version)
+
+
+@router.get(
+    "/{document_id}/changes",
+    response_model=ApiResponse[dict],
+    summary="Deterministic differences between two versions",
+)
+async def get_changes(
+    document_id: UUID = Path(),
+    from_version: int = Query(ge=1),
+    to_version: int | None = Query(default=None, ge=1),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    changes = await container.documents.get_changes(
+        tenant, document_id, from_version=from_version, to_version=to_version
+    )
+    return envelope(changes)
+
+
+@router.post(
+    "/{document_id}/reprocess",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ApiResponse[IngestionTriggerResponse],
+    summary="Process the current version again with optional chunking overrides",
+)
+async def reprocess(
+    document_id: UUID = Path(),
+    payload: ReprocessRequest | None = None,
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    overrides = payload.model_dump(exclude_none=True) if payload else {}
+    job_id = await container.documents.reprocess(
+        tenant, document_id, processing_config=overrides
+    )
+    job = await container.ingestion.get_job(tenant, job_id)
+    return envelope(
+        IngestionTriggerResponse(job=job, accepted=True, message="Reprocessing queued.")
+    )
+
+
+@router.post(
+    "/{document_id}/restore",
+    response_model=ApiResponse[DocumentRead],
+    summary="Restore an archived document",
+)
+async def restore_document(
+    document_id: UUID = Path(),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    return envelope(await container.documents.restore_document(tenant, document_id))
+
+
+@router.get(
+    "/{document_id}/metadata",
+    response_model=ApiResponse[DocumentRead],
+    summary="Document metadata",
+)
+async def get_document_metadata(
+    document_id: UUID = Path(),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    return envelope(await container.documents.get_document_metadata(tenant, document_id))
+
+
+@router.post(
+    "/{document_id}/archive",
+    response_model=ApiResponse[DocumentRead],
+    summary="Archive a document",
+)
+async def archive_document(
+    document_id: UUID = Path(),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    return envelope(await container.documents.archive_document(tenant, document_id))
+
+
+@router.get(
+    "/{document_id}/processing-status",
+    response_model=ApiResponse[DocumentRead],
+    summary="Processing status of a document",
+)
+async def processing_status(
+    document_id: UUID = Path(),
+    container: Container = Depends(get_container),
+    tenant: TenantContext = Depends(get_tenant),
+) -> dict:
+    return envelope(await container.documents.get_processing_status(tenant, document_id))
 
 
 @router.get(

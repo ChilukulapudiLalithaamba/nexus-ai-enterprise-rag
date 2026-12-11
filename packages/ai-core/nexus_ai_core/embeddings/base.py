@@ -10,10 +10,17 @@ from nexus_ai_core.exceptions import EmbeddingDimensionError
 
 
 class EmbeddingProvider(ABC):
-    """Interface every embedding backend implements."""
+    """Interface every embedding backend implements.
+
+    ``name`` identifies the backend, ``version`` identifies the embedding
+    configuration. A stored vector is only reusable when both the model name and
+    the model version match, so bumping ``version`` forces a re-index.
+    """
 
     name: ClassVar[str] = "base"
+    version: ClassVar[str] = "1.0.0"
     is_remote: ClassVar[bool] = False
+    max_batch_size: ClassVar[int] = 32
 
     def __init__(self, model: str, dimensions: int) -> None:
         if dimensions < 1:
@@ -42,8 +49,21 @@ class EmbeddingProvider(ABC):
     async def health(self) -> bool:
         return True
 
+    async def list_models(self) -> list[str]:
+        """Return the model names this backend can serve."""
+        return [self.model]
+
+    async def ensure_model(self) -> None:
+        """Raise when the configured model is not available on the backend."""
+        return None
+
     def describe(self) -> dict[str, object]:
-        return {"provider": self.name, "model": self.model, "dimensions": self.dimensions}
+        return {
+            "provider": self.name,
+            "model": self.model,
+            "model_version": self.version,
+            "dimensions": self.dimensions,
+        }
 
 
 __all__ = ["EmbeddingProvider"]

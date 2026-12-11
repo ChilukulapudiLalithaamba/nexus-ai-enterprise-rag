@@ -65,9 +65,16 @@ class Permission(StrEnum):
 
 class DocumentStatus(StrEnum):
     UPLOADED = "uploaded"
+    QUEUED = "queued"
+    VALIDATING = "validating"
+    EXTRACTING = "extracting"
+    EXTRACTED = "extracted"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    ARCHIVED = "archived"
+    # Backwards-compatible aliases for the v1 ingestion vocabulary.
     PROCESSING = "processing"
     INDEXED = "indexed"
-    FAILED = "failed"
 
 
 class IngestionState(StrEnum):
@@ -85,10 +92,35 @@ class IngestionState(StrEnum):
         return self is IngestionState.FAILED
 
 
+class EmbeddingIndexStatus(StrEnum):
+    """Lifecycle of one workspace vector index."""
+
+    EMPTY = "empty"
+    BUILDING = "building"
+    READY = "ready"
+    STALE = "stale"
+    FAILED = "failed"
+
+
+class EmbeddingJobKind(StrEnum):
+    """What an embedding job operates on."""
+
+    DOCUMENT = "document"
+    WORKSPACE = "workspace"
+
+
 class MessageRole(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
     SYSTEM = "system"
+
+
+class RetrievalRating(StrEnum):
+    """Human judgement of one retrieved chunk."""
+
+    RELEVANT = "relevant"
+    PARTIALLY_RELEVANT = "partially_relevant"
+    NOT_RELEVANT = "not_relevant"
 
 
 class EvaluationStatus(StrEnum):

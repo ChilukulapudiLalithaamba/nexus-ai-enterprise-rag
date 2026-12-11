@@ -13,6 +13,67 @@ SUPPORTED_EMBEDDING_PROVIDERS = ("hashing", "ollama", "sentence_transformers")
 
 
 @dataclass(frozen=True)
+class EmbeddingModelSpec:
+    """What the platform knows about one embedding model before it loads it."""
+
+    model: str
+    provider: str
+    dimensions: int
+    size_hint: str
+    license: str
+    notes: str
+
+
+#: Models the platform has been checked against. A model that is not listed
+#: still works, but its dimension must be declared explicitly.
+KNOWN_EMBEDDING_MODELS: dict[str, EmbeddingModelSpec] = {
+    "hashing-lexical": EmbeddingModelSpec(
+        model="hashing-lexical",
+        provider="hashing",
+        dimensions=384,
+        size_hint="0 MB (no download)",
+        license="project code",
+        notes="Deterministic lexical baseline; no semantics, no download.",
+    ),
+    "sentence-transformers/all-MiniLM-L6-v2": EmbeddingModelSpec(
+        model="sentence-transformers/all-MiniLM-L6-v2",
+        provider="sentence_transformers",
+        dimensions=384,
+        size_hint="about 90 MB",
+        license="Apache-2.0",
+        notes="Fast CPU model; strong default for English on a laptop.",
+    ),
+    "BAAI/bge-small-en-v1.5": EmbeddingModelSpec(
+        model="BAAI/bge-small-en-v1.5",
+        provider="sentence_transformers",
+        dimensions=384,
+        size_hint="about 130 MB",
+        license="MIT",
+        notes="Small retrieval-tuned model; good English quality per CPU second.",
+    ),
+    "nomic-embed-text": EmbeddingModelSpec(
+        model="nomic-embed-text",
+        provider="ollama",
+        dimensions=768,
+        size_hint="about 270 MB",
+        license="Apache-2.0",
+        notes="Needs a 768-dimension vector column; not compatible with vector(384).",
+    ),
+}
+
+
+def model_spec(model: str) -> EmbeddingModelSpec | None:
+    """Return what is known about *model*, or ``None`` for an unknown model."""
+    return KNOWN_EMBEDDING_MODELS.get(model)
+
+
+def model_dimensions(model: str, fallback: int) -> int:
+    """Return the declared dimension of *model*, else *fallback*."""
+    spec = model_spec(model)
+    return spec.dimensions if spec else fallback
+
+
+@dataclass(frozen=True)
 class LLMConfig:
     provider: str = "extractive"
     model: str = "extractive-baseline"
@@ -41,6 +102,8 @@ class EmbeddingConfig:
     dimensions: int = 384
     base_url: str | None = None
     timeout_seconds: float = 60.0
+    batch_size: int = 32
+    max_attempts: int = 3
 
     def __post_init__(self) -> None:
         if self.provider not in SUPPORTED_EMBEDDING_PROVIDERS:
@@ -50,11 +113,26 @@ class EmbeddingConfig:
             )
         if not 1 <= self.dimensions <= 4096:
             raise ValueError("dimensions must be between 1 and 4096")
+        spec = model_spec(self.model)
+        if spec is not None and spec.dimensions != self.dimensions:
+            raise ValueError(
+                f"Model '{self.model}' produces {spec.dimensions} dimensions, "
+                f"but {self.dimensions} is configured. Set EMBEDDING_DIMENSIONS to "
+                f"{spec.dimensions} and migrate the vector column."
+            )
+        if self.batch_size < 1:
+            raise ValueError("batch_size must be positive")
+        if self.max_attempts < 1:
+            raise ValueError("max_attempts must be positive")
 
 
 __all__ = [
+    "KNOWN_EMBEDDING_MODELS",
     "SUPPORTED_EMBEDDING_PROVIDERS",
     "SUPPORTED_LLM_PROVIDERS",
     "EmbeddingConfig",
+    "EmbeddingModelSpec",
     "LLMConfig",
+    "model_dimensions",
+    "model_spec",
 ]

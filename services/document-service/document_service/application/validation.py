@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,9 @@ SUPPORTED_EXTENSIONS: dict[str, str] = {
     ".csv": "text/csv",
     ".html": "text/html",
     ".htm": "text/html",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".json": "application/json",
 }
 
 #: mime types a client may send for a given extension (the first is canonical)
@@ -45,6 +49,17 @@ ACCEPTED_CONTENT_TYPES: dict[str, tuple[str, ...]] = {
     ".csv": ("text/csv", "application/csv", "text/plain", "application/octet-stream"),
     ".html": ("text/html", "application/xhtml+xml", "text/plain", "application/octet-stream"),
     ".htm": ("text/html", "application/xhtml+xml", "text/plain", "application/octet-stream"),
+    ".xlsx": (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/zip",
+        "application/octet-stream",
+    ),
+    ".pptx": (
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/zip",
+        "application/octet-stream",
+    ),
+    ".json": ("application/json", "text/plain", "application/octet-stream"),
 }
 
 MAX_FILENAME_LENGTH = 255
@@ -147,6 +162,28 @@ class UploadValidator:
         return candidate
 
     @staticmethod
+    def _check_zip_bomb(archive: zipfile.ZipFile, data: bytes) -> None:
+        members = archive.infolist()
+        if len(members) > 1000:
+            raise UnsupportedMediaTypeError(
+                "The archive contains too many entries.", details={"members": len(members)}
+            )
+        total_uncompressed = 0
+        for info in members:
+            if info.filename.startswith(("/", "\\")) or ".." in info.filename.split("/"):
+                raise UnsupportedMediaTypeError("The archive contains an unsafe path.")
+            total_uncompressed += info.file_size
+            if info.file_size > 100 * 1024 * 1024:
+                raise UnsupportedMediaTypeError("An archive member is too large.")
+        if total_uncompressed > 200 * 1024 * 1024:
+            raise UnsupportedMediaTypeError(
+                "The archive expands to more than the allowed size.",
+                details={"expanded_bytes": total_uncompressed},
+            )
+        if len(data) > 0 and total_uncompressed / max(1, len(data)) > 200:
+            raise UnsupportedMediaTypeError("The archive compression ratio is suspicious.")
+
+    @staticmethod
     def _verify_signature(extension: str, data: bytes) -> None:
         if extension == ".pdf":
             if not data.lstrip()[:5].startswith(b"%PDF-"):
@@ -156,20 +193,41 @@ class UploadValidator:
                 )
             return
 
-        if extension == ".docx":
+        if extension in (".docx", ".xlsx", ".pptx"):
             if not data[:2] == b"PK":
-                raise UnsupportedMediaTypeError("The file is not a valid DOCX archive.")
+                raise UnsupportedMediaTypeError("The file is not a valid Office archive.")
+            required = {
+                ".docx": "word/document.xml",
+                ".xlsx": "xl/workbook.xml",
+                ".pptx": "ppt/presentation.xml",
+            }[extension]
             try:
                 with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    UploadValidator._check_zip_bomb(archive, data)
                     names = set(archive.namelist())
             except zipfile.BadZipFile as exc:
                 raise UnsupportedMediaTypeError(
-                    "The DOCX archive is corrupted."
+                    "The Office archive is corrupted."
                 ) from exc
-            if "word/document.xml" not in names:
+            except (ValidationError, UnsupportedMediaTypeError):
+                raise
+            if required not in names:
                 raise UnsupportedMediaTypeError(
-                    "The archive does not contain a Word document."
+                    "The archive does not contain the expected Office document."
                 )
+            return
+
+        if extension == ".json":
+            if not _looks_like_text(data):
+                raise UnsupportedMediaTypeError(
+                    "The file does not contain readable JSON.", details={"extension": extension}
+                )
+            try:
+                json.loads(data.decode("utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise UnsupportedMediaTypeError(
+                    "The file is not valid JSON.", details={"error": str(exc)[:200]}
+                ) from exc
             return
 
         # Text formats

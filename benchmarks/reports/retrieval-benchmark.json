@@ -1,0 +1,889 @@
+{
+  "generated_at": "2026-12-11T04:56:53Z",
+  "environment": {
+    "database": "sqlite (exact cosine + BM25 in Python)",
+    "embedding_provider": "hashing (deterministic, no model download)",
+    "reranker": "none installed; hybrid_rerank degrades with a warning",
+    "python_process": "single process, in-memory ASGI transport"
+  },
+  "comparison": {
+    "run_id": "6dbb9f3a-9eab-40fe-beca-bfddfed002d3",
+    "dataset_name": "nexus_demo",
+    "dataset_version": "1.1.0",
+    "top_k": 3,
+    "generated_at": "2026-12-11T04:56:55.069728Z",
+    "case_count": 6,
+    "strategies": [
+      {
+        "name": "semantic_only",
+        "label": "Semantic only (cosine)",
+        "rerank_requested": false,
+        "multi_query_requested": false,
+        "reranked_results": false,
+        "metrics": {
+          "recall@3": 1.0,
+          "precision@3": 0.3333,
+          "mrr": 0.8889,
+          "ndcg@3": 0.9167,
+          "hit_rate@3": 1.0,
+          "map@3": 0.8889
+        },
+        "latency_ms": {
+          "average": 4.85,
+          "p95": 9.79,
+          "rerank_average": 0.0
+        },
+        "candidate_counts": {
+          "dense": 2.2,
+          "lexical": 0.0
+        },
+        "cases_without_relevance": 0,
+        "warnings": [],
+        "per_case": [
+          {
+            "case_id": "retention-window",
+            "question": "How long are customer documents retained after upload?",
+            "retrieved": [
+              "retention-policy",
+              "access-control"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 9.79,
+            "reranked": false
+          },
+          {
+            "case_id": "audit-retention",
+            "question": "How long are audit events retained?",
+            "retrieved": [
+              "retention-policy",
+              "access-control"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 3.71,
+            "reranked": false
+          },
+          {
+            "case_id": "backup-frequency",
+            "question": "How often do backups run?",
+            "retrieved": [
+              "backup-guide"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 3.73,
+            "reranked": false
+          },
+          {
+            "case_id": "recovery-objective",
+            "question": "What is the recovery time objective?",
+            "retrieved": [
+              "backup-guide",
+              "access-control"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 4.1,
+            "reranked": false
+          },
+          {
+            "case_id": "workspace-isolation",
+            "question": "Can a member read documents from another workspace?",
+            "retrieved": [
+              "access-control",
+              "retention-policy",
+              "backup-guide"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 4.23,
+            "reranked": false
+          },
+          {
+            "case_id": "roles",
+            "question": "Which roles exist in the platform?",
+            "retrieved": [
+              "retention-policy",
+              "backup-guide",
+              "access-control"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 0.3333,
+            "ndcg_at_k": 0.5,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 0.3333,
+            "latency_ms": 3.56,
+            "reranked": false
+          }
+        ]
+      },
+      {
+        "name": "lexical_only",
+        "label": "Lexical only (BM25)",
+        "rerank_requested": false,
+        "multi_query_requested": false,
+        "reranked_results": false,
+        "metrics": {
+          "recall@3": 1.0,
+          "precision@3": 0.3333,
+          "mrr": 1.0,
+          "ndcg@3": 1.0,
+          "hit_rate@3": 1.0,
+          "map@3": 1.0
+        },
+        "latency_ms": {
+          "average": 3.49,
+          "p95": 4.37,
+          "rerank_average": 0.0
+        },
+        "candidate_counts": {
+          "dense": 0.0,
+          "lexical": 1.3
+        },
+        "cases_without_relevance": 0,
+        "warnings": [],
+        "per_case": [
+          {
+            "case_id": "retention-window",
+            "question": "How long are customer documents retained after upload?",
+            "retrieved": [
+              "retention-policy",
+              "access-control"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 4.37,
+            "reranked": false
+          },
+          {
+            "case_id": "audit-retention",
+            "question": "How long are audit events retained?",
+            "retrieved": [
+              "retention-policy"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 3.16,
+            "reranked": false
+          },
+          {
+            "case_id": "backup-frequency",
+            "question": "How often do backups run?",
+            "retrieved": [
+              "backup-guide"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 3.16,
+            "reranked": false
+          },
+          {
+            "case_id": "recovery-objective",
+            "question": "What is the recovery time objective?",
+            "retrieved": [
+              "backup-guide"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 3.15,
+            "reranked": false
+          },
+          {
+            "case_id": "workspace-isolation",
+            "question": "Can a member read documents from another workspace?",
+            "retrieved": [
+              "access-control",
+              "retention-policy"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 3.11,
+            "reranked": false
+          },
+          {
+            "case_id": "roles",
+            "question": "Which roles exist in the platform?",
+            "retrieved": [
+              "access-control"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 3.99,
+            "reranked": false
+          }
+        ]
+      },
+      {
+        "name": "hybrid",
+        "label": "Hybrid (dense + lexical, RRF)",
+        "rerank_requested": false,
+        "multi_query_requested": false,
+        "reranked_results": false,
+        "metrics": {
+          "recall@3": 1.0,
+          "precision@3": 0.3333,
+          "mrr": 1.0,
+          "ndcg@3": 1.0,
+          "hit_rate@3": 1.0,
+          "map@3": 1.0
+        },
+        "latency_ms": {
+          "average": 7.27,
+          "p95": 11.2,
+          "rerank_average": 0.0
+        },
+        "candidate_counts": {
+          "dense": 2.2,
+          "lexical": 1.3
+        },
+        "cases_without_relevance": 0,
+        "warnings": [],
+        "per_case": [
+          {
+            "case_id": "retention-window",
+            "question": "How long are customer documents retained after upload?",
+            "retrieved": [
+              "retention-policy",
+              "access-control"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 11.2,
+            "reranked": false
+          },
+          {
+            "case_id": "audit-retention",
+            "question": "How long are audit events retained?",
+            "retrieved": [
+              "retention-policy",
+              "access-control"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 7.16,
+            "reranked": false
+          },
+          {
+            "case_id": "backup-frequency",
+            "question": "How often do backups run?",
+            "retrieved": [
+              "backup-guide"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 5.89,
+            "reranked": false
+          },
+          {
+            "case_id": "recovery-objective",
+            "question": "What is the recovery time objective?",
+            "retrieved": [
+              "backup-guide",
+              "access-control"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 6.73,
+            "reranked": false
+          },
+          {
+            "case_id": "workspace-isolation",
+            "question": "Can a member read documents from another workspace?",
+            "retrieved": [
+              "access-control",
+              "retention-policy",
+              "backup-guide"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 6.56,
+            "reranked": false
+          },
+          {
+            "case_id": "roles",
+            "question": "Which roles exist in the platform?",
+            "retrieved": [
+              "access-control",
+              "retention-policy",
+              "backup-guide"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 6.08,
+            "reranked": false
+          }
+        ]
+      },
+      {
+        "name": "hybrid_rerank",
+        "label": "Hybrid + reranking",
+        "rerank_requested": true,
+        "multi_query_requested": false,
+        "reranked_results": false,
+        "metrics": {
+          "recall@3": 1.0,
+          "precision@3": 0.3333,
+          "mrr": 1.0,
+          "ndcg@3": 1.0,
+          "hit_rate@3": 1.0,
+          "map@3": 1.0
+        },
+        "latency_ms": {
+          "average": 5.9,
+          "p95": 6.21,
+          "rerank_average": 0.0
+        },
+        "candidate_counts": {
+          "dense": 2.2,
+          "lexical": 1.3
+        },
+        "cases_without_relevance": 0,
+        "warnings": [],
+        "per_case": [
+          {
+            "case_id": "retention-window",
+            "question": "How long are customer documents retained after upload?",
+            "retrieved": [
+              "retention-policy",
+              "access-control"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 6.21,
+            "reranked": false
+          },
+          {
+            "case_id": "audit-retention",
+            "question": "How long are audit events retained?",
+            "retrieved": [
+              "retention-policy",
+              "access-control"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 5.99,
+            "reranked": false
+          },
+          {
+            "case_id": "backup-frequency",
+            "question": "How often do backups run?",
+            "retrieved": [
+              "backup-guide"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 6.03,
+            "reranked": false
+          },
+          {
+            "case_id": "recovery-objective",
+            "question": "What is the recovery time objective?",
+            "retrieved": [
+              "backup-guide",
+              "access-control"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 5.89,
+            "reranked": false
+          },
+          {
+            "case_id": "workspace-isolation",
+            "question": "Can a member read documents from another workspace?",
+            "retrieved": [
+              "access-control",
+              "retention-policy",
+              "backup-guide"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 5.7,
+            "reranked": false
+          },
+          {
+            "case_id": "roles",
+            "question": "Which roles exist in the platform?",
+            "retrieved": [
+              "access-control",
+              "retention-policy",
+              "backup-guide"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 5.59,
+            "reranked": false
+          }
+        ]
+      },
+      {
+        "name": "hybrid_multi_query",
+        "label": "Hybrid + multi-query",
+        "rerank_requested": false,
+        "multi_query_requested": true,
+        "reranked_results": false,
+        "metrics": {
+          "recall@3": 1.0,
+          "precision@3": 0.3333,
+          "mrr": 1.0,
+          "ndcg@3": 1.0,
+          "hit_rate@3": 1.0,
+          "map@3": 1.0
+        },
+        "latency_ms": {
+          "average": 27.96,
+          "p95": 53.5,
+          "rerank_average": 0.0
+        },
+        "candidate_counts": {
+          "dense": 6.0,
+          "lexical": 4.0
+        },
+        "cases_without_relevance": 0,
+        "warnings": [],
+        "per_case": [
+          {
+            "case_id": "retention-window",
+            "question": "How long are customer documents retained after upload?",
+            "retrieved": [
+              "retention-policy",
+              "access-control"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 23.35,
+            "reranked": false
+          },
+          {
+            "case_id": "audit-retention",
+            "question": "How long are audit events retained?",
+            "retrieved": [
+              "retention-policy",
+              "access-control"
+            ],
+            "relevant": [
+              "retention-policy"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 21.64,
+            "reranked": false
+          },
+          {
+            "case_id": "backup-frequency",
+            "question": "How often do backups run?",
+            "retrieved": [
+              "backup-guide",
+              "access-control"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 24.16,
+            "reranked": false
+          },
+          {
+            "case_id": "recovery-objective",
+            "question": "What is the recovery time objective?",
+            "retrieved": [
+              "backup-guide",
+              "access-control"
+            ],
+            "relevant": [
+              "backup-guide"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 53.5,
+            "reranked": false
+          },
+          {
+            "case_id": "workspace-isolation",
+            "question": "Can a member read documents from another workspace?",
+            "retrieved": [
+              "access-control",
+              "retention-policy",
+              "backup-guide"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 24.06,
+            "reranked": false
+          },
+          {
+            "case_id": "roles",
+            "question": "Which roles exist in the platform?",
+            "retrieved": [
+              "access-control",
+              "retention-policy",
+              "backup-guide"
+            ],
+            "relevant": [
+              "access-control"
+            ],
+            "metrics_defined": true,
+            "recall_at_k": 1.0,
+            "precision_at_k": 0.3333,
+            "mrr": 1.0,
+            "ndcg_at_k": 1.0,
+            "hit_rate_at_k": 1.0,
+            "map_at_k": 1.0,
+            "latency_ms": 21.05,
+            "reranked": false
+          }
+        ]
+      }
+    ],
+    "best_by_metric": {
+      "hit_rate@3": "semantic_only",
+      "map@3": "lexical_only",
+      "mrr": "lexical_only",
+      "ndcg@3": "lexical_only",
+      "precision@3": "semantic_only",
+      "recall@3": "semantic_only",
+      "latency_ms": "lexical_only"
+    },
+    "summary": "6 cases at k=3 on dataset 'nexus_demo'. Every strategy used the same dataset and index. Scores describe this corpus and configuration only. Best rows are the highest value per metric; check per-case results and latency before choosing a default."
+  },
+  "scale": [
+    {
+      "documents": 20,
+      "chunks": null,
+      "ingestion_ms": {
+        "average_ms": 46.23,
+        "p95_ms": 83.02,
+        "max_ms": 108.2
+      },
+      "searches_per_strategy": 8,
+      "latency": {
+        "semantic_only": {
+          "average_ms": 76.15,
+          "p95_ms": 158.05,
+          "max_ms": 158.05
+        },
+        "lexical_only": {
+          "average_ms": 63.57,
+          "p95_ms": 68.53,
+          "max_ms": 68.53
+        },
+        "hybrid": {
+          "average_ms": 140.41,
+          "p95_ms": 174.62,
+          "max_ms": 174.62
+        },
+        "hybrid_rerank": {
+          "average_ms": 117.89,
+          "p95_ms": 124.14,
+          "max_ms": 124.14
+        }
+      },
+      "average_fused_candidates": {
+        "semantic_only": 197.1,
+        "lexical_only": 192.0,
+        "hybrid": 199.2,
+        "hybrid_rerank": 199.2
+      },
+      "memory_max_rss_mb": 141.0
+    },
+    {
+      "documents": 100,
+      "chunks": null,
+      "ingestion_ms": {
+        "average_ms": 47.27,
+        "p95_ms": 61.76,
+        "max_ms": 167.44
+      },
+      "searches_per_strategy": 8,
+      "latency": {
+        "semantic_only": {
+          "average_ms": 325.47,
+          "p95_ms": 422.28,
+          "max_ms": 422.28
+        },
+        "lexical_only": {
+          "average_ms": 350.95,
+          "p95_ms": 411.3,
+          "max_ms": 411.3
+        },
+        "hybrid": {
+          "average_ms": 667.46,
+          "p95_ms": 791.58,
+          "max_ms": 791.58
+        },
+        "hybrid_rerank": {
+          "average_ms": 681.87,
+          "p95_ms": 759.02,
+          "max_ms": 759.02
+        }
+      },
+      "average_fused_candidates": {
+        "semantic_only": 982.6,
+        "lexical_only": 958.0,
+        "hybrid": 995.2,
+        "hybrid_rerank": 995.2
+      },
+      "memory_max_rss_mb": 179.4
+    },
+    {
+      "documents": 300,
+      "chunks": null,
+      "ingestion_ms": {
+        "average_ms": 51.8,
+        "p95_ms": 73.43,
+        "max_ms": 133.88
+      },
+      "searches_per_strategy": 8,
+      "latency": {
+        "semantic_only": {
+          "average_ms": 799.38,
+          "p95_ms": 888.52,
+          "max_ms": 888.52
+        },
+        "lexical_only": {
+          "average_ms": 866.09,
+          "p95_ms": 1011.05,
+          "max_ms": 1011.05
+        },
+        "hybrid": {
+          "average_ms": 1675.09,
+          "p95_ms": 1725.04,
+          "max_ms": 1725.04
+        },
+        "hybrid_rerank": {
+          "average_ms": 1662.46,
+          "p95_ms": 2061.68,
+          "max_ms": 2061.68
+        }
+      },
+      "average_fused_candidates": {
+        "semantic_only": 1960.2,
+        "lexical_only": 1916.0,
+        "hybrid": 1987.0,
+        "hybrid_rerank": 1987.0
+      },
+      "memory_max_rss_mb": 201.2
+    }
+  ]
+}

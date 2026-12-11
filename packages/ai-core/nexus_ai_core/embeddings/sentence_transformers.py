@@ -22,7 +22,9 @@ from nexus_ai_core.exceptions import ProviderUnavailableError
 
 class SentenceTransformerEmbeddingProvider(EmbeddingProvider):
     name = "sentence_transformers"
+    version = "1.0.0"
     is_remote = False
+    max_batch_size = 64
 
     def __init__(
         self,
@@ -66,6 +68,19 @@ class SentenceTransformerEmbeddingProvider(EmbeddingProvider):
     async def embed_query(self, text: str) -> list[float]:
         vectors = await self._encode([text])
         return vectors[0]
+
+    async def ensure_model(self) -> None:
+        """Load the model once, so a missing extra fails before a batch starts."""
+        await asyncio.to_thread(self._load)
+
+    async def health(self) -> bool:
+        """True when the optional dependency is importable (no model download)."""
+        try:
+            import importlib.util
+
+            return importlib.util.find_spec("sentence_transformers") is not None
+        except (ImportError, ValueError):  # pragma: no cover - defensive
+            return False
 
 
 __all__ = ["SentenceTransformerEmbeddingProvider"]

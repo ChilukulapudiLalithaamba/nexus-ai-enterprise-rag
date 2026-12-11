@@ -4,10 +4,12 @@
 
 | Metric | Status | Implementation |
 | --- | --- | --- |
-| Recall@K | Implemented, tested | Exact set intersection over ranked ids |
-| Precision@K | Implemented, tested | Exact |
+| Recall@K | Implemented, tested | `relevant in top K / total relevant` |
+| Precision@K | Implemented, tested | `relevant in top K / K` |
 | MRR | Implemented, tested | 1 / rank of first relevant item |
 | nDCG@K | Implemented, tested | Graded relevance, log2 discount |
+| Hit Rate@K | Implemented, tested | Cases with at least one relevant result / cases |
+| MAP@K | Implemented, tested | Mean of average precision at K |
 | Faithfulness | Heuristic only | Share of answer terms present in cited contexts |
 | Answer relevancy | Heuristic only | Share of question terms present in the answer |
 | Context precision | Heuristic only | Share of retrieved contexts mentioning relevant terms |
@@ -40,6 +42,19 @@ values and must not be presented as such. The interface (`MetricResult`,
 
 Use `relevant_chunk_ids` when chunk ids are stable (expensive to maintain).
 Otherwise use `relevant_document_titles`; matching is then document-level.
+`relevance_grades` adds graded relevance (`0` to `3`) for nDCG.
+
+A case with no labelled relevant item makes its metrics undefined. Such cases
+are counted in `cases_without_relevance` and skipped in averages, never counted
+as zero or as perfect.
+
+## Strategy comparison
+
+`POST /evaluation/compare` runs `semantic_only`, `lexical_only`, `hybrid`,
+`hybrid_rerank` and `hybrid_multi_query` over one dataset and returns metrics,
+per-case rows, latency, candidate counts and `best_by_metric`. See
+[retrieval-evaluation.md](retrieval-evaluation.md) for the measured results and
+the benchmark script.
 
 Dataset names are validated (letters, digits, `-`, `_`) and resolved inside
 `benchmarks/datasets`; path traversal is rejected.
@@ -60,9 +75,8 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/v1/evaluation/runs `
   -Body '{"dataset_name":"nexus_demo","top_k":3,"strategy":"hybrid"}'
 ```
 
-`scripts/seed_demo.py` prints the values it computes. On the seed corpus with the
-default hashing embeddings the observed values were: recall@3 = 1.0,
-precision@3 = 0.5278, MRR = 1.0, nDCG@3 = 1.0. These are results for **that**
+`scripts/seed_demo.py` prints the values it computes. `scripts/benchmark_retrieval.py`
+records a reproducible comparison in `benchmarks/reports/`. Values apply to that
 corpus and configuration only; they are not a general benchmark claim.
 
 ## Answer-quality runs
@@ -76,3 +90,4 @@ or `openai_compatible`). With the extractive baseline the service reports
 * No per-case regression history or threshold gates in CI.
 * No human-labelled dataset beyond the small demo set.
 * No statistical significance testing.
+* Feedback is captured but does not retrain or re-rank anything in this phase.

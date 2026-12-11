@@ -48,7 +48,6 @@ from nexus_security.passwords import (
 )
 from nexus_security.permissions import permissions_for
 from nexus_security.tenant import TenantContext
-from sqlalchemy import select
 
 from identity_service.infrastructure.models import (
     Invitation,

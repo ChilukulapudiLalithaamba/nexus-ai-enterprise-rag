@@ -16,7 +16,9 @@ from nexus_ai_core.exceptions import (
 
 class OllamaEmbeddingProvider(EmbeddingProvider):
     name = "ollama"
+    version = "1.0.0"
     is_remote = True
+    max_batch_size = 16
 
     def __init__(
         self,
@@ -70,6 +72,37 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
 
     async def embed_query(self, text: str) -> list[float]:
         return await self._embed(text)
+
+    async def list_models(self) -> list[str]:
+        """Return the models that are pulled in the local Ollama store."""
+        try:
+            async with httpx.AsyncClient(base_url=self.base_url, timeout=5.0) as client:
+                response = await client.get("/api/tags")
+        except httpx.HTTPError as exc:
+            raise ProviderUnavailableError(
+                "Ollama is not reachable.", details={"base_url": self.base_url}
+            ) from exc
+        if response.status_code != 200:
+            raise ProviderUnavailableError(
+                "Ollama did not return its model list.",
+                details={"status_code": response.status_code},
+            )
+        payload = response.json()
+        return [
+            str(item.get("name", ""))
+            for item in payload.get("models", [])
+            if item.get("name")
+        ]
+
+    async def ensure_model(self) -> None:
+        """Fail early with a pull hint when the embedding model is missing."""
+        models = await self.list_models()
+        names = {name.split(":", 1)[0] for name in models}
+        if self.model not in models and self.model.split(":", 1)[0] not in names:
+            raise ModelNotFoundError(
+                f"Embedding model '{self.model}' is not pulled in Ollama.",
+                details={"hint": f"ollama pull {self.model}", "models": models[:20]},
+            )
 
     async def health(self) -> bool:
         try:
