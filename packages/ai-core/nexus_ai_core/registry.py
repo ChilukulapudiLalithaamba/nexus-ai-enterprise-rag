@@ -25,6 +25,9 @@ def build_llm_provider(config: LLMConfig) -> LLMProvider:
             model=config.model,
             base_url=config.base_url or "http://localhost:11434",
             timeout_seconds=config.timeout_seconds,
+            connect_timeout_seconds=config.connect_timeout_seconds,
+            max_attempts=config.max_attempts,
+            retry_backoff_seconds=config.retry_backoff_seconds,
         )
     if config.provider == "openai_compatible":
         if not config.base_url:

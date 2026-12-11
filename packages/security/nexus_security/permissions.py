@@ -16,6 +16,7 @@ _WORKSPACE_MEMBER_PERMISSIONS: frozenset[Permission] = frozenset(
         Permission.CHAT_EXECUTE,
         Permission.CHAT_READ,
         Permission.EVALUATION_READ,
+        Permission.AGENT_READ,
     }
 )
 
@@ -34,6 +35,8 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.DOCUMENT_INGEST,
             Permission.EVALUATION_RUN,
             Permission.AUDIT_READ,
+            Permission.AGENT_RUN,
+            Permission.APPROVAL_DECIDE,
         }
     ),
     Role.WORKSPACE_ADMIN: frozenset(
@@ -45,9 +48,17 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.DOCUMENT_INGEST,
             Permission.EVALUATION_RUN,
             Permission.AUDIT_READ,
+            Permission.AGENT_RUN,
+            Permission.APPROVAL_DECIDE,
         }
     ),
-    Role.MEMBER: frozenset({*_WORKSPACE_MEMBER_PERMISSIONS, Permission.DOCUMENT_CREATE}),
+    Role.MEMBER: frozenset(
+        {
+            *_WORKSPACE_MEMBER_PERMISSIONS,
+            Permission.DOCUMENT_CREATE,
+            Permission.AGENT_RUN,
+        }
+    ),
     # A viewer can read and ask questions but cannot upload or delete documents.
     Role.VIEWER: frozenset(_WORKSPACE_MEMBER_PERMISSIONS),
 }

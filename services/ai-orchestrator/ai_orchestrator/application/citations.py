@@ -1,14 +1,14 @@
-"""Citation extraction and verbatim quote selection.
+"""Citation extraction, evidence mapping and verbatim quote selection.
 
-A quote must be a real substring of the cited chunk. The answer can never point
-at text that is not in the source.
+Every citation points at a real context item. Quotes are always substrings of
+the evidence text, so the UI can highlight them exactly.
 """
 
 from __future__ import annotations
 
 import re
 
-from nexus_contracts.chat import Citation
+from nexus_contracts.chat import Citation, EvidenceRead
 
 from ai_orchestrator.application.context import AssembledContext, ContextItem
 
@@ -41,9 +41,18 @@ def _terms(text: str) -> set[str]:
     }
 
 
+def normalized(text: str) -> str:
+    """Whitespace-normalized text used for verbatim checks."""
+    return " ".join(text.split())
+
+
+def quote_is_verbatim(quote: str, source_text: str) -> bool:
+    return bool(quote) and normalized(quote).lower() in normalized(source_text).lower()
+
+
 def select_quote(item: ContextItem, answer: str) -> str:
-    """Pick the source sentence that best supports *answer* (always verbatim)."""
-    content = item.hit.content.strip()
+    """Pick the evidence sentence that best supports *answer* (always verbatim)."""
+    content = item.text.strip()
     if len(content) <= MAX_QUOTE_CHARS:
         return content
 
@@ -62,20 +71,51 @@ def select_quote(item: ContextItem, answer: str) -> str:
     return quote[:MAX_QUOTE_CHARS].strip()
 
 
+def build_evidence(context: AssembledContext) -> list[EvidenceRead]:
+    """Map context items to the structured evidence shown in the response."""
+    return [
+        EvidenceRead(
+            evidence_id=item.evidence_id,
+            chunk_id=item.hit.chunk_id,
+            document_id=item.hit.document_id,
+            document_title=item.hit.document_title,
+            document_version=item.hit.document_version,
+            page_number=item.hit.page_number,
+            section_heading=item.hit.section_heading,
+            text=item.text,
+            retrieval_strategy=item.hit.retrieval_method or "unknown",
+            dense_score=item.hit.dense_score,
+            sparse_score=item.hit.sparse_score,
+            rrf_score=item.hit.rrf_score,
+            rerank_score=item.hit.rerank_score,
+            score=round(item.hit.score, 6),
+            ordinal=item.hit.ordinal,
+        )
+        for item in context.items
+    ]
+
+
 def build_citations(answer: str, context: AssembledContext) -> list[Citation]:
-    """Build citations for every marker that maps to a real source."""
+    """Build one citation per marker that maps to a real source."""
     by_marker = context.by_marker()
     citations: list[Citation] = []
+    seen_chunks: set[str] = set()
     for marker in extract_markers(answer):
         item = by_marker.get(marker)
         if item is None:
             continue
+        if str(item.hit.chunk_id) in seen_chunks:
+            continue
+        seen_chunks.add(str(item.hit.chunk_id))
         citations.append(
             Citation(
                 chunk_id=item.hit.chunk_id,
                 document_id=item.hit.document_id,
                 document_title=item.hit.document_title,
                 page_number=item.hit.page_number,
+                section_heading=item.hit.section_heading,
+                document_version=item.hit.document_version,
+                evidence_id=item.evidence_id,
                 ordinal=item.hit.ordinal,
                 quote=select_quote(item, answer),
                 score=round(item.hit.score, 6),
@@ -93,8 +133,11 @@ __all__ = [
     "MARKER_PATTERN",
     "MAX_QUOTE_CHARS",
     "build_citations",
+    "build_evidence",
     "extract_markers",
     "invalid_markers",
+    "normalized",
+    "quote_is_verbatim",
     "select_quote",
     "strip_markers",
 ]

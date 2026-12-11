@@ -20,7 +20,7 @@ from app.core.container import Container
 from app.core.deps import get_container, get_tenant, pagination
 from app.core.errors import envelope
 
-router = APIRouter(prefix="/evaluation", tags=["evaluation"])
+router = APIRouter(tags=["evaluation"])
 
 
 @router.get(

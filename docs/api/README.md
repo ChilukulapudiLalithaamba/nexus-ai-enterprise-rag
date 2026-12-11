@@ -114,10 +114,95 @@ Error codes: `validation_error` (422), `authentication_failed` (401),
 | Method | Path | Permission | Notes |
 | --- | --- | --- | --- |
 | POST | `/search` | `search:execute` | `strategy`: `dense`, `sparse`, `hybrid` |
-| POST | `/chat/query` | `chat:execute` | Answer + citations |
-| GET | `/chat/conversations` | `chat:read` | Recent conversations |
-| GET | `/chat/conversations/{id}` | `chat:read` | Messages + stored citations |
+| POST | `/chat/query` | `chat:execute` | Answer + evidence + verified citations |
+| POST | `/chat/stream` | `chat:execute` | SSE: `retrieval`, `token`, `done`, `error` |
+| POST | `/chat/verify` | `chat:read` | Re-verify stored citations |
+| GET | `/chat/model` | — | Model, availability and capabilities |
+| GET | `/chat/conversations` | `chat:read` | Own conversations |
+| POST | `/chat/conversations` | `chat:execute` | Create an empty conversation |
+| GET | `/chat/conversations/{id}` | `chat:read` | Messages + stored evidence |
+| GET | `/chat/conversations/{id}/messages` | `chat:read` | Messages only |
+| PATCH | `/chat/conversations/{id}` | `chat:execute` | Rename |
+| DELETE | `/chat/conversations/{id}` | `chat:execute` | Delete conversation |
 | POST | `/chat/messages/{id}/feedback` | `chat:execute` | Stored as an audit event |
+
+### Grounded answer example
+
+```json
+POST /api/v1/chat/query
+{"question":"How long are customer documents retained?","top_k":6,"strategy":"hybrid","expand_parents":true}
+```
+
+The response includes `answer`, `citations` (each with `evidence_id`, document,
+version, page, section, verbatim `quote`), `evidence`, `retrieval_summary`,
+`model_information`, `grounding_status` (`grounded`, `insufficient_evidence`,
+`no_evidence`, `not_verified`), `verification_status` (`verified`,
+`needs_revision`, `unverified`), `warnings` and `latency_information`.
+
+Streaming uses Server-Sent Events:
+
+```text
+event: retrieval
+data: {"conversation_id":"…","summary":{…},"evidence":[…]}
+
+event: token
+data: {"text":"Customer documents "}
+
+event: done
+data: {…full answer object…}
+```
+
+Verification:
+
+```json
+POST /api/v1/chat/verify
+{"message_id":"<uuid>"}
+```
+
+## Multi-agent research and approvals
+
+| Method | Path | Permission | Notes |
+| --- | --- | --- | --- |
+| POST | `/agents/research` | `agent:run` | Starts a bounded LangGraph run; supports `idempotency_key` |
+| GET | `/agents/executions` | `agent:read` | Workspace-scoped list, newest first (`limit` ≤ 100) |
+| GET | `/agents/executions/{id}` | `agent:read` | Plan, result, claims, citations and status |
+| POST | `/agents/executions/{id}/cancel` | `agent:run` | Cancels a running or paused execution |
+| GET | `/agents/executions/{id}/trace` | `agent:read` | Structured replay; no prompts or document text |
+| GET | `/agents/approval-policy` | `agent:read` | Workspace approval policy |
+| PUT | `/agents/approval-policy` | `workspace:update` | Enable/disable review, risks, actions, roles, TTL |
+| GET | `/approvals?status=pending` | `agent:read` | Pending or decided approvals |
+| GET | `/approvals/{id}` | `agent:read` | Plan, evidence, proposed answer and citations |
+| POST | `/approvals/{id}/approve` | `approval:decide` | Persists decision and resumes the paused graph |
+| POST | `/approvals/{id}/reject` | `approval:decide` | Persists decision and resumes with a rejection |
+| POST | `/approvals/{id}/revise` | `approval:decide` | Persists the request and resumes with `needs_revision` |
+
+A decision body is optional: `{"note":"why"}`. A second decision on the same
+approval returns `409 approval_decided`; an expired approval returns `409`; a
+cross-tenant or forged id returns `404`.
+
+```json
+POST /api/v1/agents/research
+{"question":"Compare the retention policy across documents and identify conflicts",
+ "top_k":6, "strategy":"hybrid", "max_subtasks":4, "idempotency_key":"run-2026-001"}
+```
+
+### Execution states
+
+`pending`, `running`, `awaiting_approval`, `completed`, `needs_revision`,
+`rejected`, `failed`, `cancelled`, `expired`.
+
+### Approval states
+
+`pending`, `approved`, `rejected`, `revision_requested`, `expired`, `cancelled`.
+
+## Feedback and observability
+
+| Method | Path | Permission | Notes |
+| --- | --- | --- | --- |
+| POST | `/feedback` | `chat:execute` | Rating + optional note on a RAG answer or agent execution |
+| GET | `/feedback/summary` | `agent:read` | Tenant-scoped counts by rating and target type |
+| GET | `/observability/health` | — | Database health and latency |
+| GET | `/observability/metrics` | `agent:read` | Tenant-scoped execution, approval, trace and feedback counts |
 
 ## Evaluation and audit
 

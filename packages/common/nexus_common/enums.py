@@ -59,6 +59,10 @@ class Permission(StrEnum):
     EVALUATION_READ = "evaluation:read"
     EVALUATION_RUN = "evaluation:run"
     AUDIT_READ = "audit:read"
+    # Agents and human approvals
+    AGENT_RUN = "agent:run"
+    AGENT_READ = "agent:read"
+    APPROVAL_DECIDE = "approval:decide"
     # System
     SYSTEM_ADMIN = "system:admin"
 

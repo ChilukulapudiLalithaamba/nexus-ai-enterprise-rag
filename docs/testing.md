@@ -19,6 +19,8 @@ store. It needs no network, no GPU, no Docker and no model download.
 | `tests/security/test_boundaries.py` | Cross-tenant, cross-workspace and role boundary attempts |
 | `tests/integration/test_health_api.py` | Health, readiness (including 503), metrics, OpenAPI, 401 envelopes |
 | `tests/integration/test_evaluation_and_audit.py` | Evaluation run, audit listing, permissions |
+| `tests/unit/test_agents_graph.py` | Supervisor planning, each agent, routing, retries, loops, cancellation, interrupt/resume |
+| `tests/integration/test_agents_api.py` | Agent API, approvals, replay/expiry, tenant isolation, policy, traces |
 | `tests/unit/test_config.py` | Settings validation and unsafe production defaults |
 | `tests/unit/test_ingestion_units.py` | Chunking limits, extractors, chunk metadata |
 | `tests/unit/test_upload_and_storage.py` | File signatures, size limits, storage-key traversal |

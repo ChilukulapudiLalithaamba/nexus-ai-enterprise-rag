@@ -34,6 +34,7 @@ MODULE_ROOTS = (
     "services/generation-service",
     "services/evaluation-service",
     "services/audit-service",
+    "services/agent-service",
 )
 
 

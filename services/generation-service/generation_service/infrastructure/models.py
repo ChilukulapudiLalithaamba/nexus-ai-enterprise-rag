@@ -48,6 +48,7 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         sa.Uuid(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     title: Mapped[str] = mapped_column(sa.String(200), nullable=False)
+    expires_at: Mapped[Any | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class Message(UUIDPrimaryKeyMixin, Base):
@@ -67,6 +68,7 @@ class Message(UUIDPrimaryKeyMixin, Base):
     citations: Mapped[list[dict[str, Any]]] = mapped_column(
         sa.JSON, nullable=False, default=list
     )
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(sa.JSON, nullable=False, default=list)
     model: Mapped[str | None] = mapped_column(sa.String(120), nullable=True)
     provider: Mapped[str | None] = mapped_column(sa.String(60), nullable=True)
     confidence: Mapped[float | None] = mapped_column(sa.Float, nullable=True)

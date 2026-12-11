@@ -24,17 +24,20 @@ class ConversationRepository:
         return conversation
 
     async def list_for_user(
-        self, *, organization_id: UUID, workspace_id: UUID, limit: int = 20
+        self,
+        *,
+        organization_id: UUID,
+        workspace_id: UUID,
+        user_id: UUID | None = None,
+        limit: int = 20,
     ) -> list[Conversation]:
-        statement = (
-            select(Conversation)
-            .where(
-                Conversation.organization_id == organization_id,
-                Conversation.workspace_id == workspace_id,
-            )
-            .order_by(Conversation.updated_at.desc())
-            .limit(limit)
+        statement = select(Conversation).where(
+            Conversation.organization_id == organization_id,
+            Conversation.workspace_id == workspace_id,
         )
+        if user_id is not None:
+            statement = statement.where(Conversation.user_id == user_id)
+        statement = statement.order_by(Conversation.updated_at.desc()).limit(limit)
         return list((await self.session.execute(statement)).scalars().all())
 
     async def touch(self, conversation: Conversation) -> None:

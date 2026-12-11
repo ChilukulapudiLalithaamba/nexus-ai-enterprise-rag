@@ -7,6 +7,13 @@ silently left out of a migration.
 
 from __future__ import annotations
 
+from agent_service.infrastructure.models import (
+    AGENT_TABLES,
+    AgentApproval,
+    AgentApprovalPolicy,
+    AgentExecution,
+    AgentTraceStep,
+)
 from audit_service.infrastructure.models import AUDIT_TABLES, AuditEvent
 from document_service.infrastructure.models import (
     DOCUMENT_TABLES,
@@ -47,6 +54,8 @@ from retrieval_service.infrastructure.models import (
     RetrievalFeedback,
 )
 
+from app.infrastructure.feedback import FEEDBACK_TABLES, AnswerFeedback
+
 ALL_TABLES: tuple[str, ...] = (
     *IDENTITY_TABLES,
     *DOCUMENT_TABLES,
@@ -56,6 +65,8 @@ ALL_TABLES: tuple[str, ...] = (
     *AUDIT_TABLES,
     *EVALUATION_TABLES,
     *RETRIEVAL_TABLES,
+    *AGENT_TABLES,
+    *FEEDBACK_TABLES,
 )
 
 _SERVICE_MODELS = (
@@ -82,6 +93,11 @@ _SERVICE_MODELS = (
     EvaluationRun,
     RetrievalEvent,
     RetrievalFeedback,
+    AgentExecution,
+    AgentApproval,
+    AgentTraceStep,
+    AgentApprovalPolicy,
+    AnswerFeedback,
 )
 
 

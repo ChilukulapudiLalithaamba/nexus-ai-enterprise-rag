@@ -116,6 +116,27 @@ class Settings(BaseSettings):
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     llm_max_tokens: int = Field(default=512, ge=1, le=8192)
     llm_timeout_seconds: float = Field(default=120.0, gt=0)
+    llm_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    llm_max_attempts: int = Field(default=2, ge=1, le=5)
+    llm_retry_backoff_seconds: float = Field(default=0.5, ge=0.0, le=10.0)
+    rag_history_messages: int = Field(default=6, ge=0, le=30)
+    rag_history_chars: int = Field(default=800, ge=100, le=4000)
+    rag_context_max_items: int = Field(default=6, ge=1, le=20)
+    rag_context_max_per_document: int = Field(default=2, ge=1, le=10)
+    rag_context_min_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    rag_conversation_ttl_days: int = Field(default=30, ge=0, le=365)
+
+    # ---------------------------------------------------------------- agents
+    agent_checkpoint_path: str = "./data/agent_checkpoints.sqlite"
+    agent_max_steps: int = Field(default=12, ge=4, le=40)
+    agent_max_iterations: int = Field(default=2, ge=1, le=5)
+    agent_max_subtasks: int = Field(default=4, ge=1, le=8)
+    agent_max_evidence: int = Field(default=8, ge=2, le=20)
+    agent_execution_timeout_seconds: float = Field(default=180.0, gt=1, le=600)
+    agent_approval_enabled: bool = True
+    agent_approval_risk_levels: str = "high"
+    agent_approval_action_types: str = ""       # empty means every action type
+    agent_approval_expires_minutes: int = Field(default=1440, ge=5, le=10080)
     embedding_provider: Literal["hashing", "ollama", "sentence_transformers"] = "hashing"
     embedding_model: str = "hashing-lexical"
     embedding_dimensions: int = Field(default=SUPPORTED_EMBEDDING_DIMENSIONS, ge=1, le=4096)
@@ -208,6 +229,12 @@ class Settings(BaseSettings):
             )
         if self.retrieval_dense_weight == 0 and self.retrieval_lexical_weight == 0:
             raise ValueError("At least one retrieval weight must be greater than zero.")
+        allowed_risks = {"low", "medium", "high"}
+        configured_risks = {
+            item.strip() for item in self.agent_approval_risk_levels.split(",") if item.strip()
+        }
+        if configured_risks - allowed_risks:
+            raise ValueError("AGENT_APPROVAL_RISK_LEVELS must contain low, medium or high.")
         return self
 
     # ------------------------------------------------------------ helpers
@@ -259,6 +286,9 @@ class Settings(BaseSettings):
             "base_url": self.llm_base_url,
             "api_key": self.llm_api_key.get_secret_value() if self.llm_api_key else None,
             "timeout_seconds": self.llm_timeout_seconds,
+            "connect_timeout_seconds": self.llm_connect_timeout_seconds,
+            "max_attempts": self.llm_max_attempts,
+            "retry_backoff_seconds": self.llm_retry_backoff_seconds,
         }
 
     def safe_dict(self) -> dict[str, object]:

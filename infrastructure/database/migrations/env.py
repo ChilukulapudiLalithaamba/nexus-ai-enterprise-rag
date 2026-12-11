@@ -32,6 +32,7 @@ MODULE_ROOTS = (
     "services/generation-service",
     "services/evaluation-service",
     "services/audit-service",
+    "services/agent-service",
 )
 for relative in MODULE_ROOTS:
     path = str(ROOT / relative)

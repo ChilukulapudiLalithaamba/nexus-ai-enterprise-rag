@@ -50,6 +50,8 @@ def settings(tmp_path: Path) -> Settings:
         embedding_provider="hashing",
         ingestion_run_mode="inline",
         datasets_dir="benchmarks/datasets",
+        agent_checkpoint_path=f"{tmp_path}/agent-checkpoints.sqlite",
+        agent_execution_timeout_seconds=60.0,
     )
 
 
@@ -114,6 +116,10 @@ class Account:
     async def patch(self, url: str, **kwargs) -> httpx.Response:
         headers = self._headers(kwargs.pop("headers", None))
         return await self._client.patch(url, headers=headers, **kwargs)
+
+    async def put(self, url: str, **kwargs) -> httpx.Response:
+        headers = self._headers(kwargs.pop("headers", None))
+        return await self._client.put(url, headers=headers, **kwargs)
 
 
 async def register_account(

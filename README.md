@@ -21,7 +21,8 @@ no model download.
 | Documents | Upload PDF/DOCX/TXT/MD/CSV/HTML, signature and size validation, SHA-256 dedupe, versioning, soft delete, re-index |
 | Ingestion | Extract → chunk → embed → index, job states, retries, idempotent jobs |
 | Retrieval | Dense (pgvector) + lexical BM25 (PostgreSQL FTS or SQLite fallback), weighted RRF, reranking, multi-query, parent expansion, metadata and tenant filters |
-| Answers | Extractive or provider-backed answers, citation validation against retrieved text, explicit refusal when evidence is weak |
+| Answers | Grounded RAG with evidence objects, verified citations, strict "answer only from sources" prompt, explicit refusal when evidence is weak, SSE streaming |
+| Conversations | Owner-scoped conversations with rename, delete, message history, expiry and re-verification of stored citations |
 | Evaluation | Dataset-driven runs with Precision@K, Recall@K, MRR, nDCG@K, Hit Rate@K, MAP@K and a five-strategy comparison |
 | Quality | Per-search quality events (no query text), empty-result and latency summaries, three-class feedback, anonymized export |
 | Audit | Append-only events bound to the caller's transaction |
@@ -184,6 +185,8 @@ matrix and the known gaps. Security-relevant decisions are recorded in
 | Document upload, validation, dedupe, delete | Implemented, tested |
 | Ingestion pipeline and job lifecycle | Implemented, tested |
 | Hybrid retrieval, RRF, BM25, reranking, parent and temporal retrieval | Implemented, tested |
+| Grounded RAG, evidence, citation verification, streaming | Implemented, tested with the extractive provider |
+| Ollama provider, retries, timeouts, model discovery | Implemented; mocked HTTP tests only, no real model call here |
 | Evaluation harness, metrics and strategy comparison | Implemented, tested; small 3-document dataset |
 | Quality events, feedback and anonymized export | Implemented, tested |
 | Audit trail | Implemented, tested |
@@ -233,6 +236,11 @@ that matter most:
   benchmark; its row reports `reranked_results: false`.
 * Quality events add one database write per search. Measure this on your hardware
   before enabling it at high request rates.
+* A real Ollama generation was not run in the audit environment. The provider is
+  tested with mocked HTTP responses; token counts are estimated when the server
+  does not return them.
+* Citation verification uses lexical verbatim matching, not semantic entailment.
+  A paraphrase in a quote fails verification by design.
 * Development toolchain advisories (vitest/vite) require a major version bump.
 
 ## Phase 2 additions
@@ -243,6 +251,28 @@ that matter most:
 * Logout-all and session revocation.
 * Rate limiting and security headers (in-process limiter for development).
 * Integration tests for organization, workspace, invitation and cross-tenant access.
+
+## Phase 5 grounded RAG
+
+Ask questions and get cited answers, or an explicit "not enough evidence".
+
+```powershell
+# Optional: real local generation (CPU)
+ollama pull llama3.2:3b
+$env:LLM_PROVIDER = "ollama"
+$env:LLM_MODEL = "llama3.2:3b"
+python scripts\dev_api.py
+```
+
+Endpoints: `POST /chat/query`, `POST /chat/stream`, `POST /chat/verify`,
+`GET /chat/model` and conversation CRUD under `/chat/conversations`.
+Each answer returns `evidence`, `citations`, `retrieval_summary`,
+`model_information`, `grounding_status`, `verification_status`, `warnings` and
+`latency_information`.
+
+Read [docs/architecture/grounded-rag.md](docs/architecture/grounded-rag.md) for
+the pipeline, Ollama setup, model choice, citation format, security rules and
+troubleshooting. Migration `0007` adds conversation expiry and stored evidence.
 
 ## Phase 4 retrieval quality
 
@@ -267,6 +297,30 @@ for the formulas, dataset format and results, and
 [docs/architecture/retrieval-security.md](docs/architecture/retrieval-security.md)
 for the isolation tests. The 30-item acceptance matrix is in
 [docs/architecture/phase-4-acceptance.md](docs/architecture/phase-4-acceptance.md).
+
+## Phase 5.2 multi-agent research and approvals
+
+A bounded LangGraph workflow plans a question, retrieves evidence per subtask,
+compares documents, verifies claims, and pauses for a human when the workspace
+approval policy requires it. Checkpoints are durable, so a paused run resumes on
+the same thread after a restart.
+
+```powershell
+$env:AGENT_CHECKPOINT_PATH = ".\data\agent_checkpoints.sqlite"
+$env:AGENT_APPROVAL_RISK_LEVELS = "high"
+$env:AGENT_MAX_STEPS = "12"
+python scripts\dev_api.py
+```
+
+Endpoints: `POST /agents/research`, `GET /agents/executions`,
+`GET /agents/executions/{id}` and `/trace`, `POST /agents/executions/{id}/cancel`,
+`GET /agents/approval-policy`, `PUT /agents/approval-policy`, and
+`GET /approvals`, `GET /approvals/{id}`, `POST /approvals/{id}/approve|reject|revise`.
+
+Read [docs/architecture/multi-agent-research.md](docs/architecture/multi-agent-research.md)
+for the state schema, each agent, routing, approval lifecycle, checkpointing,
+failure handling, Mermaid diagrams and Windows setup. Migration `0008` adds the
+execution, approval, trace and policy tables plus the new permissions.
 
 ## Roadmap
 

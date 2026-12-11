@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from agent_service.application.service import AgentResearchService, AgentSettings
+from ai_orchestrator.application.context import ContextAssembler
 from audit_service.application.service import AuditQueryService, SqlAuditWriter
 from document_service.application.service import DocumentService
 from document_service.application.validation import UploadValidator
@@ -39,6 +41,8 @@ from retrieval_service.application.quality import RetrievalQualityService
 from retrieval_service.application.reranking import build_reranker
 from retrieval_service.application.service import RetrievalService
 
+from app.application.feedback import FeedbackService
+from app.application.observability import ObservabilityService
 from app.core import models as _models  # noqa: F401 - registers all tables
 from app.core.config import Settings
 
@@ -63,6 +67,9 @@ class Container:
     retrieval: RetrievalService
     generation: GenerationService
     evaluation: EvaluationService
+    agents: AgentResearchService
+    feedback: FeedbackService
+    observability: ObservabilityService
     audit_query: AuditQueryService
     metrics: Metrics
     tracer: Tracer
@@ -123,6 +130,9 @@ class Container:
                 if settings.llm_api_key
                 else None,
                 timeout_seconds=settings.llm_timeout_seconds,
+                connect_timeout_seconds=settings.llm_connect_timeout_seconds,
+                max_attempts=settings.llm_max_attempts,
+                retry_backoff_seconds=settings.llm_retry_backoff_seconds,
             )
         )
         embeddings = build_embedding_provider(
@@ -236,8 +246,17 @@ class Container:
             db,
             retrieval,
             llm,
+            assembler=ContextAssembler(
+                max_context_tokens=settings.max_context_tokens,
+                max_items=settings.rag_context_max_items,
+                max_per_document=settings.rag_context_max_per_document,
+                min_score=settings.rag_context_min_score,
+            ),
             temperature=settings.llm_temperature,
             max_answer_tokens=settings.llm_max_tokens,
+            history_messages=settings.rag_history_messages,
+            history_chars=settings.rag_history_chars,
+            conversation_ttl_days=settings.rag_conversation_ttl_days,
             audit=audit,
         )
 
@@ -263,6 +282,36 @@ class Container:
             answer_fn=evaluate_answer if settings.llm_provider != "extractive" else None,
         )
 
+        agents = AgentResearchService(
+            db,
+            retrieval,
+            llm,
+            settings=AgentSettings(
+                checkpoint_path=settings.agent_checkpoint_path,
+                max_steps=settings.agent_max_steps,
+                max_iterations=settings.agent_max_iterations,
+                max_subtasks=settings.agent_max_subtasks,
+                max_evidence=settings.agent_max_evidence,
+                approval_enabled=settings.agent_approval_enabled,
+                approval_risk_levels=tuple(
+                    item.strip()
+                    for item in settings.agent_approval_risk_levels.split(",")
+                    if item.strip()
+                ),
+                approval_action_types=tuple(
+                    item.strip()
+                    for item in settings.agent_approval_action_types.split(",")
+                    if item.strip()
+                ),
+                approval_expires_minutes=settings.agent_approval_expires_minutes,
+                execution_timeout_seconds=settings.agent_execution_timeout_seconds,
+            ),
+            audit=audit,
+        )
+
+        feedback = FeedbackService(db)
+        observability = ObservabilityService(db)
+
         tracer = build_tracer(
             service_name="nexus-api-gateway",
             enabled=settings.otel_enabled,
@@ -287,6 +336,9 @@ class Container:
             retrieval=retrieval,
             generation=generation,
             evaluation=evaluation,
+            agents=agents,
+            feedback=feedback,
+            observability=observability,
             audit_query=AuditQueryService(db),
             metrics=metrics,
             tracer=tracer,

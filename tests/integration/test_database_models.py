@@ -114,7 +114,8 @@ async def test_rbac_catalog_seeded_and_consistent(container) -> None:
         assert {r.name for r in roles} == {
             "super_admin", "org_admin", "workspace_admin", "member", "viewer"
         }
-        assert len(perms) == 18
+        assert len(perms) == 21
+        assert {p.name for p in perms} >= {"agent:run", "agent:read", "approval:decide"}
         assert len(grants) > 0
 
         # Every grant references an existing role and permission.
