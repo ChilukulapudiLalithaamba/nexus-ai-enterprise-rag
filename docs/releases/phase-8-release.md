@@ -36,7 +36,7 @@ cloud deployment remain **not verified**.
 | Feature pages | 31 + index |
 | Workflow pages | 16 + index |
 | API pages | 12 |
-| Setup pages | 9 (including three pre-existing guides) |
+| Setup pages | 12 |
 | User guide pages | 11 |
 | Operations pages | 6 |
 | Testing pages | 6 |
