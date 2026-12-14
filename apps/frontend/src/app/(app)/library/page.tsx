@@ -90,7 +90,11 @@ export default function LibraryPage() {
             <Card key={document.id} className="flex flex-col">
               <CardHeader className="flex-row items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <CardTitle className="truncate">{document.title}</CardTitle>
+                  <CardTitle className="truncate">
+                    <Link href={`/documents/${document.id}`} className="hover:text-primary hover:underline">
+                      {document.title}
+                    </Link>
+                  </CardTitle>
                   <CardDescription className="truncate">{document.filename}</CardDescription>
                 </div>
                 <StatusBadge status={document.status} />

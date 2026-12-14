@@ -1,0 +1,173 @@
+# NEXUS AI — local/deployment container stack.
+#
+#   Copy-Item .env.example .env      # PowerShell, from the repository root
+#   docker compose up --build
+#
+# Services: PostgreSQL 16 + pgvector, a one-shot migration job, the FastAPI
+# gateway and the Next.js dashboard. Ollama is optional and off by default.
+#
+# Not included on purpose: Redis and a worker container. The code has no broker
+# and no worker process — ingestion jobs run inline or as an asyncio task inside
+# the API (INGESTION_RUN_MODE / EMBEDDING_JOB_RUN_MODE). See
+# docs/phase-8/deployment-architecture.md for the evidence.
+#
+# No secret lives in this file: every credential is read from .env or the shell.
+
+name: nexus-ai
+
+services:
+  # --------------------------------------------------------------- database --
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nexus}
+      POSTGRES_USER: ${POSTGRES_USER:-nexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env before starting the stack}
+    # Bound to loopback only: the database is for containers on this host.
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - nexus_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexus} -d ${POSTGRES_DB:-nexus}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - nexus
+
+  # ------------------------------------------------------------- migrations --
+  # One-shot job. `alembic upgrade head` is additive: it never drops a table and
+  # never recreates a database. It exits when the schema is current, and the API
+  # waits for a zero exit code before it starts.
+  migrate:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.api
+    image: nexus-api:local
+    command: ["alembic", "-c", "/app/alembic.ini", "upgrade", "head"]
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env (32+ random characters)}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-nexus}
+      AUTO_CREATE_TABLES: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - nexus
+
+  # -------------------------------------------------------------------- api --
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.api
+    image: nexus-api:local
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env (32+ random characters)}
+      # pgvector: migrations create the extension and the vector(384) columns.
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-nexus}
+      # Migrations own the schema; the app never creates tables in a container.
+      AUTO_CREATE_TABLES: "false"
+      DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-5}
+      STORAGE_BACKEND: local
+      STORAGE_PATH: /data/documents
+      AGENT_CHECKPOINT_PATH: /data/agent/agent_checkpoints.sqlite
+      DATASETS_DIR: /app/benchmarks/datasets
+      LOG_JSON: ${LOG_JSON:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DOCS_ENABLED: ${DOCS_ENABLED:-true}
+      # The browser reaches the API through the Next.js proxy on one origin.
+      # Add direct browser origins here if you call the API on port 8000.
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-120}
+      # AI defaults: no download, no API key, CPU only.
+      LLM_PROVIDER: ${LLM_PROVIDER:-extractive}
+      LLM_MODEL: ${LLM_MODEL:-extractive-baseline}
+      # Ollama on the Windows/macOS host: reachable through the extra_hosts entry
+      # below. For the containerised Ollama profile use http://ollama:11434.
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hashing}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-hashing-lexical}
+      # Fixed by migration 0001 (vector(384)); do not change it in v1.
+      EMBEDDING_DIMENSIONS: "384"
+      AUDIT_ENABLED: ${AUDIT_ENABLED:-true}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+    ports:
+      # Loopback only. Remove the 127.0.0.1 prefix only on a trusted network.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - nexus_documents:/data/documents
+      - nexus_agent:/data/agent
+    extra_hosts:
+      # Lets the container call an Ollama server that runs on the host.
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - nexus
+
+  # --------------------------------------------------------------- frontend --
+  frontend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.frontend
+      args:
+        # Same-origin proxy: the browser never calls the API container directly.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
+        API_PROXY_TARGET: ${API_PROXY_TARGET:-http://api:8000}
+    image: nexus-web:local
+    environment:
+      API_PROXY_TARGET: ${API_PROXY_TARGET:-http://api:8000}
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - nexus
+
+  # ----------------------------------------------------- ollama (optional) --
+  # Off by default: enable with
+  #   docker compose --profile ollama up -d ollama
+  # then set LLM_PROVIDER=ollama, LLM_MODEL=llama3.2:3b and
+  # LLM_BASE_URL=http://ollama:11434 in .env.
+  # The model itself is not downloaded here; run `docker compose exec ollama
+  # ollama pull llama3.2:3b` once. Size and memory guidance:
+  # docs/setup/ollama-setup.md.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - nexus_ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - nexus
+
+volumes:
+  nexus_pgdata:
+  nexus_documents:
+  nexus_agent:
+  nexus_ollama:
+
+networks:
+  nexus:
+    driver: bridge

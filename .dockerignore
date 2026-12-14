@@ -1,0 +1,60 @@
+# Keep the build context small and free of secrets.
+# Every pattern here is relative to the repository root (the build context).
+
+# --- Version control and editors -------------------------------------------
+.git
+.gitignore
+.github
+.idea
+.vscode
+.DS_Store
+
+# --- Secrets: never send .env files into the build context ------------------
+.env
+.env.*
+!.env.example
+apps/frontend/.env.local
+apps/frontend/.env*.local
+
+# --- Python -----------------------------------------------------------------
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+.coverage.*
+htmlcov
+coverage.xml
+
+# --- Node / Next.js ---------------------------------------------------------
+node_modules
+**/node_modules
+.next
+**/.next
+out
+.turbo
+.eslintcache
+**/*.tsbuildinfo
+npm-debug.log*
+
+# --- Local state and build output ------------------------------------------
+data
+storage
+logs
+*.log
+*.db
+*.sqlite
+*.sqlite3
+models
+dist
+build
+
+# --- Screenshots and archives ----------------------------------------------
+docs/screenshots
+*.zip
+*.tar
+*.tar.gz

@@ -5,10 +5,15 @@ import { clearSession, getRefreshToken, saveTokens } from "@/lib/api/session";
 import type {
   AuditEventRead,
   ChatAnswer,
+  ComparisonReport,
   ConversationDetail,
   ConversationRead,
+  DocumentDetail,
   DocumentRead,
+  EvalDataset,
+  EvalReport,
   EvalRunRead,
+  InvitationRead,
   AgentExecution,
   AgentTraceStep,
   Approval,
@@ -206,16 +211,44 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
       }),
 
     getDocument: (id: string) =>
-      apiRequest<DocumentRead>(`/documents/${id}`, {
+      apiRequest<DocumentDetail>(`/documents/${id}`, {
         token: getToken(),
         workspaceId: getWorkspace(),
       }),
+
+    /** Download the original file. The endpoint returns the raw bytes, not an envelope. */
+    downloadDocument: async (id: string, filename: string) => {
+      const headers: Record<string, string> = {};
+      const token = getToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const workspace = getWorkspace();
+      if (workspace) headers["X-Workspace-ID"] = workspace;
+      const response = await fetch(`${API_BASE_URL}/documents/${id}/download`, { headers });
+      if (!response.ok) {
+        throw new ApiError("The file could not be downloaded.", { status: response.status });
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    },
 
     listDocumentChunks: (id: string, limit = 50) =>
       apiRequest<Array<Record<string, unknown>>>(`/documents/${id}/chunks?limit=${limit}`, {
         token: getToken(),
         workspaceId: getWorkspace(),
       }),
+
+    restoreDocumentVersion: (id: string, version: number) =>
+      apiRequest<import("./types").DocumentVersionRead>(
+        `/documents/${id}/versions/${version}/restore`,
+        { method: "POST", token: getToken(), workspaceId: getWorkspace() },
+      ),
 
     reindexDocument: (id: string) =>
       apiRequest<{ job: IngestionJobRead; accepted: boolean; message: string }>(
@@ -312,6 +345,48 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
         workspaceId: getWorkspace(),
       }),
 
+    updateMemberRole: (organizationId: string, userId: string, role: Role) =>
+      apiRequest<{ updated: boolean }>(`/organizations/${organizationId}/members/${userId}`, {
+        method: "PATCH",
+        body: { role },
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    removeMember: (organizationId: string, userId: string) =>
+      apiRequest<void>(`/organizations/${organizationId}/members/${userId}`, {
+        method: "DELETE",
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    listInvitations: () =>
+      apiRequest<InvitationRead[]>("/invitations", {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    createInvitation: (body: {
+      organization_id?: string;
+      workspace_id?: string | null;
+      email: string;
+      role: Role;
+      expires_in_days?: number;
+    }) =>
+      apiRequest<InvitationRead>("/invitations", {
+        method: "POST",
+        body,
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    revokeInvitation: (id: string) =>
+      apiRequest<void>(`/invitations/${id}/revoke`, {
+        method: "POST",
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
     listAuditEvents: (size = 20) =>
       apiRequest<Page<AuditEventRead>>(`/audit/events?page=1&size=${size}`, {
         token: getToken(),
@@ -322,7 +397,7 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
       apiRequest<string[]>("/evaluation/datasets", { token: getToken(), workspaceId: getWorkspace() }),
 
     getEvaluationDataset: (name: string) =>
-      apiRequest<Record<string, unknown>>(`/evaluation/datasets/${name}`, { token: getToken(), workspaceId: getWorkspace() }),
+      apiRequest<EvalDataset>(`/evaluation/datasets/${name}`, { token: getToken(), workspaceId: getWorkspace() }),
 
     listEvaluationRuns: () =>
       apiRequest<Page<EvalRunRead>>("/evaluation/runs?page=1&size=10", {
@@ -330,8 +405,14 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
         workspaceId: getWorkspace(),
       }),
 
+    getEvaluationRun: (id: string) =>
+      apiRequest<EvalReport>(`/evaluation/runs/${id}`, {
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
     runEvaluation: (body: { dataset_name: string; top_k?: number; strategy?: string; include_answer_quality?: boolean }) =>
-      apiRequest<Record<string, unknown>>("/evaluation/runs", {
+      apiRequest<EvalReport>("/evaluation/runs", {
         method: "POST",
         body,
         token: getToken(),
@@ -339,7 +420,7 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
       }),
 
     compareEvaluation: (body: { dataset_name: string; top_k?: number; strategies?: string[] }) =>
-      apiRequest<Record<string, unknown>>("/evaluation/compare", {
+      apiRequest<ComparisonReport>("/evaluation/compare", {
         method: "POST",
         body,
         token: getToken(),
@@ -363,6 +444,21 @@ export function createApiClient(getToken: () => string | null, getWorkspace: () 
       apiRequest<WorkspaceSummary>("/workspaces", {
         method: "POST",
         body,
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    updateWorkspace: (id: string, body: { name?: string; description?: string | null }) =>
+      apiRequest<WorkspaceSummary>(`/workspaces/${id}`, {
+        method: "PATCH",
+        body,
+        token: getToken(),
+        workspaceId: getWorkspace(),
+      }),
+
+    archiveWorkspace: (id: string) =>
+      apiRequest<void>(`/workspaces/${id}/archive`, {
+        method: "POST",
         token: getToken(),
         workspaceId: getWorkspace(),
       }),

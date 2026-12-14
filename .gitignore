@@ -30,6 +30,7 @@ apps/frontend/.env.local
 
 # --- Local data -------------------------------------------------------------
 data/
+.local-demo-credentials.txt
 storage/
 logs/
 *.log

@@ -7,6 +7,7 @@ import { useToast } from "@/components/providers/toast-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -17,6 +18,10 @@ export default function OrganizationPage() {
   const { push } = useToast();
   const [workspaceName, setWorkspaceName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState<{ id: string; name: string } | null>(null);
 
   const organizations = useResource(() => api.listOrganizations(), { key: "organizations" });
   const workspaces = useResource(
@@ -42,8 +47,38 @@ export default function OrganizationPage() {
     }
   };
 
-  // The generic client method is named createWorkspace in the backend; call it via a small adapter.
-  // (Kept inline to avoid changing the shared client contract.)
+  const saveWorkspace = async (id: string) => {
+    if (editingName.trim().length < 2) {
+      push({ title: "Name too short", description: "Use at least 2 characters.", variant: "error" });
+      return;
+    }
+    setBusyId(id);
+    try {
+      await api.updateWorkspace(id, { name: editingName.trim() });
+      push({ title: "Workspace updated", variant: "success" });
+      setEditingId(null);
+      await workspaces.reload();
+    } catch (caught) {
+      push({ title: "Could not update workspace", description: errorMessage(caught), variant: "error" });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const archiveWorkspace = async () => {
+    if (!archiving) return;
+    setBusyId(archiving.id);
+    try {
+      await api.archiveWorkspace(archiving.id);
+      push({ title: "Workspace archived", variant: "success" });
+      setArchiving(null);
+      await workspaces.reload();
+    } catch (caught) {
+      push({ title: "Could not archive workspace", description: errorMessage(caught), variant: "error" });
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -113,12 +148,53 @@ export default function OrganizationPage() {
           ) : (
             <ul className="space-y-2">
               {workspaces.data?.map((workspace) => (
-                <li key={workspace.id} className="flex items-center justify-between rounded-md border border-border p-3 text-sm">
-                  <div>
-                    <p className="font-medium">{workspace.name}</p>
-                    <p className="text-[11px] text-muted-foreground">{workspace.description ?? "No description"}</p>
+                <li key={workspace.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
+                  {editingId === workspace.id ? (
+                    <div className="flex flex-1 items-center gap-2">
+                      <Input
+                        aria-label={`New name for ${workspace.name}`}
+                        value={editingName}
+                        onChange={(event) => setEditingName(event.target.value)}
+                        className="h-8 max-w-xs"
+                      />
+                      <Button size="sm" loading={busyId === workspace.id} onClick={() => void saveWorkspace(workspace.id)}>
+                        Save
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  ) : (
+                    <div>
+                      <p className="font-medium">{workspace.name}</p>
+                      <p className="text-[11px] text-muted-foreground">{workspace.description ?? "No description"}</p>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline">{workspace.slug}</Badge>
+                    {hasPermission("workspace:update") && editingId !== workspace.id ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setEditingId(workspace.id);
+                          setEditingName(workspace.name);
+                        }}
+                      >
+                        Rename
+                      </Button>
+                    ) : null}
+                    {hasPermission("workspace:delete") && editingId !== workspace.id ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive"
+                        onClick={() => setArchiving({ id: workspace.id, name: workspace.name })}
+                      >
+                        Archive
+                      </Button>
+                    ) : null}
                   </div>
-                  <Badge variant="outline">{workspace.slug}</Badge>
                 </li>
               ))}
             </ul>
@@ -143,6 +219,21 @@ export default function OrganizationPage() {
           ) : null}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={archiving !== null}
+        title="Archive this workspace?"
+        description={
+          archiving
+            ? `"${archiving.name}" becomes read-only for members and disappears from the workspace switcher. Documents stay in storage.`
+            : undefined
+        }
+        confirmLabel="Archive workspace"
+        destructive
+        loading={busyId === archiving?.id}
+        onConfirm={() => void archiveWorkspace()}
+        onClose={() => setArchiving(null)}
+      />
     </div>
   );
 }

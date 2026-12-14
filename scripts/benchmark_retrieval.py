@@ -88,7 +88,7 @@ async def build_app(tmp: Path):
     from nexus_common.db.session import Database
     from nexus_observability.metrics import NoOpMetrics
 
-    tmp.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(tmp.mkdir, parents=True, exist_ok=True)
     settings = Settings(
         environment="test",
         database_url=f"sqlite+aiosqlite:///{tmp}/benchmark.db",

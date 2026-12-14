@@ -14,9 +14,17 @@ const DEV_ORIGINS = (process.env.NEXT_ALLOWED_DEV_ORIGINS ?? "")
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Docker images copy .next/standalone and run `node server.js` instead of
+  // shipping node_modules. `next dev` and `next build` are unchanged.
+  output: "standalone",
   allowedDevOrigins: DEV_ORIGINS,
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` }];
+    return [
+      { source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` },
+      // Swagger UI and the OpenAPI document, so they are reachable on the same host.
+      { source: "/docs", destination: `${API_PROXY_TARGET}/docs` },
+      { source: "/openapi.json", destination: `${API_PROXY_TARGET}/openapi.json` },
+    ];
   },
 };
 

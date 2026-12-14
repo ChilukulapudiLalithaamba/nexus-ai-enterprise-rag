@@ -86,6 +86,40 @@ export interface DocumentRead {
   updated_at: string;
 }
 
+export interface DocumentVersionRead {
+  id: string;
+  document_id: string;
+  version: number;
+  size_bytes: number;
+  sha256: string;
+  content_type: string;
+  storage_key: string;
+  created_at: string;
+  ingested_at: string | null;
+  parent_version_id: string | null;
+  is_current: boolean;
+  parser_version: string | null;
+  processing_duration_ms: number | null;
+  extracted_metadata: Record<string, unknown>;
+}
+
+export interface DocumentDetail {
+  document: DocumentRead;
+  versions: DocumentVersionRead[];
+}
+
+export interface InvitationRead {
+  id: string;
+  organization_id: string;
+  workspace_id: string | null;
+  email: string;
+  role: Role;
+  status: string;
+  expires_at: string;
+  created_at: string;
+  token?: string | null;
+}
+
 export interface IngestionJobRead {
   id: string;
   document_id: string;
@@ -205,7 +239,65 @@ export interface EvalRunRead {
   strategy: string;
   metrics: Record<string, number | string>;
   case_count: number;
+  error_message?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
   created_at: string;
+}
+
+export interface EvalCase {
+  id: string;
+  question: string;
+  expected_answer?: string | null;
+  relevant_document_titles?: string[];
+  tags?: string[];
+}
+
+export interface EvalDataset {
+  name: string;
+  description?: string | null;
+  version: string;
+  cases: EvalCase[];
+}
+
+export interface MetricResult {
+  name: string;
+  value: number;
+  k?: number | null;
+  description?: string | null;
+}
+
+export interface EvalReport {
+  run: EvalRunRead;
+  metrics: MetricResult[];
+  per_case: Array<Record<string, unknown>>;
+  summary: string;
+}
+
+export interface StrategyComparison {
+  name: string;
+  label: string;
+  rerank_requested: boolean;
+  multi_query_requested: boolean;
+  reranked_results: boolean;
+  metrics: Record<string, number>;
+  latency_ms: Record<string, number>;
+  candidate_counts: Record<string, number>;
+  cases_without_relevance: number;
+  warnings: string[];
+  per_case: Array<Record<string, unknown>>;
+}
+
+export interface ComparisonReport {
+  run_id: string | null;
+  dataset_name: string;
+  dataset_version: string;
+  top_k: number;
+  generated_at: string;
+  case_count: number;
+  strategies: StrategyComparison[];
+  best_by_metric: Record<string, string>;
+  summary: string;
 }
 
 export interface HealthResponse {

@@ -208,21 +208,13 @@ class ObservabilityService:
         error_id = new_error_id()
         safe_message = (message or (str(exc) if exc is not None else "error"))[:500]
         # Avoid storing raw exception text that may be sensitive: keep category-based generic.
-        from nexus_observability.error_classification import ErrorCategory
+        from nexus_observability.error_classification import ErrorCategory, is_retryable
 
         try:
             cat = ErrorCategory(category)
             safe_message = f"{cat.value} error"
         except ValueError:
             safe_message = "internal error"
-        retryable = cat in {
-            ErrorCategory.DATABASE,
-            ErrorCategory.LLM_PROVIDER,
-            ErrorCategory.TIMEOUT,
-            ErrorCategory.RATE_LIMIT,
-        } if False else False
-        from nexus_observability.error_classification import is_retryable
-
         try:
             retryable = is_retryable(ErrorCategory(category))
         except ValueError:

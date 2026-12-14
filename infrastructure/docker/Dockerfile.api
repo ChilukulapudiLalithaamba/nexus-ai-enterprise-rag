@@ -1,35 +1,74 @@
-# API gateway image. Build from the repository root:
-#   docker build -f infrastructure/docker/Dockerfile.api -t nexus-api .
-FROM python:3.12-slim AS base
+# NEXUS AI — API gateway image.
+#
+# Build from the repository root:
+#   docker build -f infrastructure/docker/Dockerfile.api -t nexus-api:local .
+#
+# The image runs the FastAPI gateway with one uvicorn worker. The project is a
+# modular monolith: nine bounded contexts are imported inside this one process,
+# so a second worker is only safe after the in-process rate limiter and the
+# inline ingestion runner are replaced (see docs/architecture/service-communication.md).
 
+# ---------------------------------------------------------------- builder ---
+# Stage 1 installs the runtime dependencies into a virtual environment. Build
+# tools stay in this stage, so the runtime image carries no compiler.
+FROM python:3.12-slim AS builder
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /build
+COPY requirements.txt ./
+RUN pip install --upgrade pip \
+    && pip install -r requirements.txt
+
+# ---------------------------------------------------------------- runtime ---
+FROM python:3.12-slim AS runtime
+
+# PYTHONPATH reproduces scripts/dev_api.py: the packages in this repository are
+# imported from their source folders, not installed as distributions.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PYTHONPATH=/app/packages/common:/app/packages/contracts:/app/packages/security:/app/packages/observability:/app/packages/ai-core:/app/services/api-gateway:/app/services/identity-service:/app/services/document-service:/app/services/ingestion-service:/app/services/retrieval-service:/app/services/ai-orchestrator:/app/services/generation-service:/app/services/evaluation-service:/app/services/audit-service:/app/services/agent-service
+    PYTHONFAULTHANDLER=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    PYTHONPATH=/app/packages/common:/app/packages/contracts:/app/packages/security:/app/packages/observability:/app/packages/ai-core:/app/services/api-gateway:/app/services/identity-service:/app/services/document-service:/app/services/ingestion-service:/app/services/embedding-service:/app/services/retrieval-service:/app/services/ai-orchestrator:/app/services/generation-service:/app/services/evaluation-service:/app/services/audit-service:/app/services/agent-service
 
 WORKDIR /app
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /opt/venv /opt/venv
 
-COPY requirements.txt ./
-RUN pip install --upgrade pip && pip install -r requirements.txt
-
+# Application code. Keep this list in sync with the PYTHONPATH roots above.
 COPY packages ./packages
 COPY services ./services
 COPY infrastructure ./infrastructure
+COPY benchmarks ./benchmarks
 COPY alembic.ini ./
 COPY scripts ./scripts
 
-RUN useradd --create-home --uid 10001 nexus \
-    && mkdir -p /data/documents \
+# Unprivileged runtime user. /data holds uploads and agent checkpoints and is
+# mounted as a volume by docker-compose.yml.
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin nexus \
+    && mkdir -p /data/documents /data/agent \
     && chown -R nexus:nexus /app /data
+
 USER nexus
 
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8000/health/live || exit 1
+STOPSIGNAL SIGTERM
 
-WORKDIR /app/services/api-gateway
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Liveness only: it must not fail because a dependency is slow to start.
+# No curl in the image; the interpreter is already present.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+    CMD ["python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/live',timeout=4).status==200 else 1)"]
+
+# Exec form: uvicorn is PID 1 and receives SIGTERM directly, so it drains
+# requests and runs the container shutdown hook before the container stops.
+CMD ["uvicorn", "app.main:app", \
+     "--host", "0.0.0.0", \
+     "--port", "8000", \
+     "--workers", "1", \
+     "--proxy-headers", \
+     "--forwarded-allow-ips", "*"]

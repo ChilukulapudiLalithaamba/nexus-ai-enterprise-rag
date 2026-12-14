@@ -9,6 +9,7 @@ import { useToast } from "@/components/providers/toast-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { API_BASE_URL } from "@/lib/api/client";
@@ -25,6 +26,8 @@ export default function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmSignOutAll, setConfirmSignOutAll] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
 
   const changePassword = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -197,7 +200,7 @@ export default function SettingsPage() {
             minutes.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-wrap gap-2">
           <Button
             variant="outline"
             onClick={async () => {
@@ -207,8 +210,35 @@ export default function SettingsPage() {
           >
             Sign out of this device
           </Button>
+          <Button variant="outline" onClick={() => setConfirmSignOutAll(true)}>
+            Sign out of all devices
+          </Button>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={confirmSignOutAll}
+        title="Sign out of all devices?"
+        description="Every refresh token for your account is revoked. You must sign in again on each device."
+        confirmLabel="Sign out everywhere"
+        destructive
+        loading={signingOutAll}
+        onClose={() => setConfirmSignOutAll(false)}
+        onConfirm={async () => {
+          setSigningOutAll(true);
+          try {
+            await api.logoutAll();
+            push({ title: "All sessions revoked", variant: "success" });
+            await logout();
+            router.replace("/login");
+          } catch (caught) {
+            push({ title: "Could not revoke sessions", description: errorMessage(caught), variant: "error" });
+          } finally {
+            setSigningOutAll(false);
+            setConfirmSignOutAll(false);
+          }
+        }}
+      />
     </div>
   );
 }

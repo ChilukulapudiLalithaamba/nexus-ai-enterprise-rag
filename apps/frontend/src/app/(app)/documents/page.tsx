@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 
 import { useAuth } from "@/components/providers/auth-provider";
@@ -212,7 +213,12 @@ export default function DocumentsPage() {
                   {documents.data?.items.map((document) => (
                     <tr key={document.id} className="hover:bg-muted/30">
                       <td className="max-w-[280px] px-5 py-3">
-                        <p className="truncate font-medium">{document.title}</p>
+                        <Link
+                          href={`/documents/${document.id}`}
+                          className="block truncate font-medium hover:text-primary hover:underline"
+                        >
+                          {document.title}
+                        </Link>
                         <p className="truncate text-[11px] text-muted-foreground">
                           {document.filename} · v{document.current_version}
                         </p>
@@ -229,6 +235,17 @@ export default function DocumentsPage() {
                       </td>
                       <td className="px-5 py-3 text-right">
                         <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              void api.downloadDocument(document.id, document.filename).catch((caught) => {
+                                push({ title: "Download failed", description: errorMessage(caught), variant: "error" });
+                              });
+                            }}
+                          >
+                            Download
+                          </Button>
                           {canIngest ? (
                             <Button
                               variant="ghost"

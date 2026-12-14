@@ -1,0 +1,68 @@
+# NEXUS AI — development override. Hot reload, source mounts, no rebuild.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# The database, the migration job and the persistent volumes come from
+# docker-compose.yml unchanged. Only the two application containers change.
+# This file is for development machines. Never use it for a deployment.
+
+services:
+  # The API is rebuilt only when requirements.txt changes: the source folders are
+  # bind-mounted and uvicorn reloads on save.
+  api:
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - 8000
+      - --reload
+      - --reload-dir
+      - /app/packages
+      - --reload-dir
+      - /app/services
+    environment:
+      ENVIRONMENT: development
+      LOG_JSON: "false"
+      DEBUG: "true"
+      # Migrations own the schema here too: the one-shot `migrate` service must
+      # exit 0 before the API starts. Never create tables outside Alembic.
+      AUTO_CREATE_TABLES: "false"
+    volumes:
+      - ./packages:/app/packages
+      - ./services:/app/services
+      - ./scripts:/app/scripts
+      - nexus_documents:/data/documents
+      - nexus_agent:/data/agent
+
+  # `next dev` with the source tree mounted. node_modules stays inside the
+  # image, so the anonymous volume stops the host folders from shadowing it.
+  frontend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.frontend
+      target: dev
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api/v1}
+        API_PROXY_TARGET: ${API_PROXY_TARGET:-http://api:8000}
+    image: nexus-web:dev
+    command: ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Some virtualised filesystems do not deliver inotify events to containers.
+      WATCHPACK_POLLING: "true"
+      API_PROXY_TARGET: ${API_PROXY_TARGET:-http://api:8000}
+      NEXT_ALLOWED_DEV_ORIGINS: ${NEXT_ALLOWED_DEV_ORIGINS:-}
+    volumes:
+      - ./apps/frontend:/app
+      - /app/node_modules
+      - /app/.next
+    healthcheck:
+      disable: true
+
+volumes:
+  nexus_pgdata:
+  nexus_documents:
+  nexus_agent:
+  nexus_ollama:
